@@ -54,12 +54,29 @@
       st.erro = ''; st.atualizadoEm = new Date();
       const aviso = Dados.pegarAvisoMigracao();
       if (aviso) setTimeout(() => avisar(aviso), 2600); // depois da abertura animada
+      ligarAnos(!!silencioso);
     } catch (e) {
       st.erro = e.message || String(e);
       if (!st.m) st.m = Dados.ultimoSalvo();
     }
     st.carregando = false;
     desenhar();
+  }
+
+  // Ligação entre os anos (saldo de dezembro → saldo inicial do ano novo; compras do cartão com parcelas no ano novo).
+  // Roda por trás, sem travar a tela; depois de uma gravação roda na hora.
+  function ligarAnos(forcar) {
+    Dados.ligarAnos(forcar).then((r) => {
+      if (!r) return;
+      const partes = [];
+      if (r.saldo) partes.push('saldo inicial ' + rs(r.saldo.para));
+      if (r.compras) partes.push(r.compras + (r.compras > 1 ? ' compras do cartão copiadas' : ' compra do cartão copiada'));
+      setTimeout(() => avisar('Planilha ' + r.ano + ' atualizada: ' + partes.join(' · ') + '.'), 2600);
+      if (r.mudouAberta) recarregarSemLigar();
+    }).catch(() => { /* tenta de novo na próxima abertura */ });
+  }
+  async function recarregarSemLigar() {
+    try { st.m = await Dados.carregar(); st.atualizadoEm = new Date(); desenhar(); } catch (e) { /* fica como está */ }
   }
 
   // Traduz os erros mais comuns da Microsoft para algo que dê para agir
@@ -115,7 +132,7 @@
     if (k < 0) return '';
     const sobra = o.sobra[k], veio = o.anterior[k], total = o.liquido[k];
     const cor = (v) => (v < 0 ? 'vermelho' : 'verde');
-    const mesAnt = MESES[(ref.mes + 11) % 12];
+    const mesAnt = MESES[(ref.mes + 11) % 12] + (ref.mes === 0 ? '/' + (ref.ano - 1) : '');
     return '<div class="duas-cards sobras">'
       + '<button class="card link" data-a="aba" data-v="orcamento"><span class="cinza p">Sobra do mês</span><b class="m ' + cor(sobra) + '">' + rs(sobra) + '</b>'
       + '<span class="cinza pp">só ' + MESES[ref.mes] + ': receitas − despesas − aplicação</span></button>'
@@ -437,7 +454,7 @@
     return cabecalho('Orçamento', 'Ano de ' + (typeof o.meses[0] === 'number' ? mesDaSerie(o.meses[0]).ano : ''), '<span class="tag ' + (futuro ? 'prev' : 'real') + '">' + (futuro ? 'Previsão' : 'Realizado') + '</span>')
       + '<section class="bloco"><span class="cinza p">Sobra de cada mês · toque para abrir</span><div class="grafico">' + barras + '</div></section>'
       + '<section class="bloco"><h2>' + MESES[k][0].toUpperCase() + MESES[k].slice(1) + '</h2>'
-      + linha('Sobra do mês anterior', o.anterior[k]) + linha('Renda da família', o.renda[k], 'verde') + linha('Aplicação (caixinha)', o.aplicacao[k])
+      + linha(k === 0 ? 'Veio de dezembro/' + (mesDaSerie(o.meses[0]).ano - 1) : 'Sobra do mês anterior', o.anterior[k]) + linha('Renda da família', o.renda[k], 'verde') + linha('Aplicação (caixinha)', o.aplicacao[k])
       + linha('Despesas da família', o.despesas[k], 'vermelho') + '<hr>'
       + '<div class="lin"><span class="cinza">Sobra mensal</span><b class="grande2 ' + (o.sobra[k] < 0 ? 'vermelho' : 'verde') + '">' + rs(o.sobra[k]) + '</b></div>'
       + linha('Saldo que passa para o próximo mês', o.liquido[k])

@@ -42,18 +42,19 @@ const Dados = (() => {
     }
   }
 
-  async function api(metodo, caminho, corpo, tentativa = 0) {
+  // semSessao: para mexer numa planilha que não é a aberta (ligação entre os anos)
+  async function api(metodo, caminho, corpo, tentativa = 0, semSessao = false) {
     const h = { Authorization: 'Bearer ' + await token() };
     if (corpo !== undefined) h['Content-Type'] = 'application/json';
-    if (sessao) h['workbook-session-id'] = sessao;
+    if (sessao && !semSessao) h['workbook-session-id'] = sessao;
     const r = await fetch(GRAPH + caminho, { method: metodo, headers: h, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
     if ((r.status === 429 || r.status === 503 || r.status === 504) && tentativa < 4) {
       await new Promise((ok) => setTimeout(ok, 1500 * (tentativa + 1)));
-      return api(metodo, caminho, corpo, tentativa + 1);
+      return api(metodo, caminho, corpo, tentativa + 1, semSessao);
     }
     if (!r.ok) {
       const txt = await r.text();
-      if (sessao && /session/i.test(txt) && tentativa < 1) { sessao = null; await abrirSessao(); return api(metodo, caminho, corpo, tentativa + 1); }
+      if (sessao && !semSessao && /session/i.test(txt) && tentativa < 1) { sessao = null; await abrirSessao(); return api(metodo, caminho, corpo, tentativa + 1); }
       throw new Error('Erro ' + r.status + ' da Microsoft: ' + txt.slice(0, 300));
     }
     return r.status === 204 ? null : r.json();
@@ -173,6 +174,62 @@ const Dados = (() => {
     }
     localStorage.setItem(chave, 'corrigida');
     avisoMigracao = 'Mesada do Miguel ajustada: sextas já pagas não mudam mais.';
+  }
+
+  // ---------- ligação entre os anos (ex.: 2026 → 2027) ----------
+  // 1) O saldo inicial do ano novo (Config!C6) = "Fluxo de Caixa Líquido" de dezembro do ano anterior (Orçamento!P27).
+  // 2) Compra no cartão lançada no ano anterior com parcela no ano novo é copiada para o Cartão do ano novo
+  //    (mesma Data + Descrição + Cartão = já copiada). Só acrescenta; nunca apaga nem altera nada no ano novo.
+  // Roda até o fim de fevereiro do ano novo, no máximo a cada 20 minutos (ou logo depois de uma gravação).
+  const idsArq = {};
+  async function idDe(p) {
+    if (!idsArq[p.ano]) idsArq[p.ano] = (await api('GET', '/me/drive/root:/' + encodeURIComponent(p.caminho) + '?$select=id', undefined, 0, true)).id;
+    return '/me/drive/items/' + idsArq[p.ano] + '/workbook';
+  }
+  async function ligarAnos(forcar) {
+    if (modo !== 'onedrive') return null;
+    const ult = Number(localStorage.getItem('ligacaoEm') || 0);
+    if (!forcar && Date.now() - ult < 20 * 60e3) return null;
+    localStorage.setItem('ligacaoEm', String(Date.now()));
+    const hoje = new Date(), ps = cfg.planilhas.slice().sort((a, b) => a.ano - b.ano);
+    const res = { saldo: null, compras: 0, ano: null, mudouAberta: false };
+    for (let k = 0; k + 1 < ps.length; k++) {
+      const ant = ps[k], nov = ps[k + 1];
+      if (nov.ano !== ant.ano + 1 || hoje >= new Date(nov.ano, 2, 1) || hoje < new Date(ant.ano, 10, 1)) continue;
+      const wa = await idDe(ant), wn = await idDe(nov);
+      const g = (w, s, a) => api('GET', w + folha(s) + "/range(address='" + a + "')?$select=values", undefined, 0, true).then((r) => r.values[0][0]);
+      // 1) saldo
+      const dez = await g(wa, 'Orçamento', 'P27'), c6 = await g(wn, 'Config', 'C6');
+      if (typeof dez === 'number' && (typeof c6 !== 'number' || Math.abs(dez - c6) >= 0.005)) {
+        const v = Math.round(dez * 100) / 100;
+        await api('PATCH', wn + folha('Config') + "/range(address='C6')", { values: [[v]] }, 0, true);
+        res.saldo = { de: typeof c6 === 'number' ? c6 : 0, para: v };
+      }
+      // 2) compras do cartão com parcelas no ano novo
+      const ta = await api('GET', wa + "/tables('tbCartao')/range?$select=values", undefined, 0, true);
+      const tn = await api('GET', wn + "/tables('tbCartao')/range?$select=values,address", undefined, 0, true);
+      const ca = ta.values[0], cn = tn.values[0];
+      const ia = (h) => ca.indexOf(h), inn = (h) => cn.indexOf(h);
+      if ([ia('Data'), ia('Descrição'), ia('Cartão'), ia('IdxFim'), inn('Data'), inn('Descrição'), inn('Cartão')].some((x) => x < 0)) continue;
+      const chave = (l, i) => Math.round(Number(l[i('Data')]) || 0) + '|' + String(l[i('Descrição')] || '').trim().toLowerCase() + '|' + String(l[i('Cartão')] || '').trim().toLowerCase();
+      const ja = new Set(tn.values.slice(1).map((l) => chave(l, inn)));
+      const limite = nov.ano * 12 + 1;
+      const faltam = ta.values.slice(1).filter((l) => typeof l[ia('Data')] === 'number' && String(l[ia('Descrição')] || '').trim()
+        && Number(l[ia('IdxFim')]) >= limite && !ja.has(chave(l, ia)));
+      if (faltam.length) {
+        // colunas calculadas do ano novo vão vazias (o Excel preenche)
+        const m = /!\$?([A-Z]+)\$?(\d+)/.exec(tn.address), lin = Number(m[2]) + 1, c0 = colNum(m[1]);
+        const end = m[1] + lin + ':' + colLetra(c0 + cn.length - 1) + lin;
+        const fs = (await api('GET', wn + folha('Cartão') + "/range(address='" + end + "')?$select=formulas", undefined, 0, true)).formulas[0];
+        const calc = fs.map((f) => typeof f === 'string' && f.startsWith('='));
+        const linhas = faltam.map((l) => cn.map((h, i) => (calc[i] ? null : (ia(h) >= 0 ? l[ia(h)] : ''))));
+        await api('POST', wn + "/tables('tbCartao')/rows/add", { values: linhas }, 0, true);
+        res.compras += linhas.length;
+      }
+      res.ano = nov.ano;
+      if ((res.saldo || res.compras) && String(planilha().ano) === String(nov.ano)) res.mudouAberta = true;
+    }
+    return res.saldo || res.compras ? res : null;
   }
 
   // ---------- carregar tudo ----------
@@ -396,6 +453,6 @@ const Dados = (() => {
   // true só quando os dados vieram da planilha agora (não da cópia guardada no aparelho)
   const temDados = () => modo === 'demo' || (raw !== null && !leituraFalhou);
 
-  return { iniciar, entrar, sair, carregar, ultimoSalvo, adicionar, alterar, limpar, apagar, mudarMes, trocarAno, usarDemo, tokenAtual, pegarAvisoMigracao, temDados,
+  return { iniciar, entrar, sair, carregar, ultimoSalvo, adicionar, alterar, limpar, apagar, mudarMes, trocarAno, usarDemo, tokenAtual, pegarAvisoMigracao, temDados, ligarAnos,
     paraSerie, deSerie, planilha, get modo() { return modo; } };
 })();
