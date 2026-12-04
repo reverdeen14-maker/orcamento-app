@@ -91,7 +91,7 @@
   function faixaErro() {
     if (!st.erro || Dados.modo !== 'onedrive') return '';
     const quando = st.atualizadoEm ? ' (de ' + st.atualizadoEm.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ')' : '';
-    return '<div class="faixa-erro"><b>⚠️ Não consegui ler a planilha agora.</b><span>' + esc(erroAmigavel(st.erro)) + ' Você está vendo os dados da última leitura' + quando + ' e nada pode ser gravado até voltar.</span>'
+    return '<div class="faixa-erro"><b>⚠️ Não consegui ler a planilha agora.</b><span>' + esc(erroAmigavel(st.erro)) + ' Você está vendo os dados da última leitura' + quando + ' e nada pode ser gravado até voltar.</span><small style="display:block;opacity:.6;font-size:11px;margin-top:4px;word-break:break-word">Detalhe: ' + esc(String(st.erro).slice(0, 140)) + '</small>'
       + '<div class="botoes"><button class="btn sec" data-a="atualizar">Tentar de novo</button><button class="btn" data-a="reentrar">Entrar de novo na conta</button></div></div>';
   }
 
@@ -836,6 +836,17 @@
       const novo = Dados.paraSerie(new Date(x.ano, x.mes + Number(d.d), 1));
       if (Dados.modo === 'demo') { avisar('Na demonstração o mês fica em ' + MESES[x.mes] + '.'); return; }
       st.orcMes = null; st.fat.idx = null;
+      // Passou de dezembro para janeiro (ou o contrário): troca de planilha em vez de pôr um mês de outro ano nesta.
+      const anoNovo = mesDaSerie(novo).ano;
+      if (String(anoNovo) !== String(Dados.planilha().ano)) {
+        if (!window.APP_CONFIG.planilhas.some((p) => String(p.ano) === String(anoNovo))) { avisar('Não há planilha de ' + anoNovo + ' ligada ao app.'); return; }
+        if (!Dados.temDados()) { avisar('Não dá para trocar de ano agora: ' + erroAmigavel(st.erro) + ' Toque em ↻.'); return; }
+        Dados.trocarAno(anoNovo); st.m = null; st.carregando = true; desenhar();
+        await recarregar();
+        if (st.m && st.m.mesRef !== novo) await gravar(() => Dados.mudarMes(novo), 'Planilha ' + anoNovo + ' · ' + nomeMes(novo));
+        else avisar('Planilha ' + anoNovo + ' · ' + nomeMes(novo));
+        return;
+      }
       await gravar(() => Dados.mudarMes(novo), 'Mês de referência: ' + nomeMes(novo));
     },
     pagar: (d) => abrirFolha('pagar', st.m.pagar[Number(d.i)]),

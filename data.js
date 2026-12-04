@@ -30,15 +30,34 @@ const Dados = (() => {
     modo = conta ? 'onedrive' : 'login';
     return { modo, conta: conta ? (conta.name || conta.username) : null };
   }
-  const entrar = () => cliente.loginRedirect({ scopes: cfg.escopos });
+  // Um login que não terminou (ex.: travou no GitHub dentro do iPhone) deixa a marca "login em andamento"
+  // e a Microsoft recusa começar outro. Apaga essa marca antes de entrar.
+  function destravarLogin() {
+    [sessionStorage, localStorage].forEach((s) => {
+      try { Object.keys(s).filter((k) => /interaction[._-]?status/i.test(k)).forEach((k) => s.removeItem(k)); } catch (e) { /* sem acesso */ }
+    });
+  }
+  async function entrar() {
+    destravarLogin();
+    try { await cliente.loginRedirect({ scopes: cfg.escopos }); }
+    catch (e) { alert('Não consegui abrir o login da Microsoft: ' + (e.errorCode || e.message || e) + '. Feche o app e abra de novo.'); }
+  }
   const sair = () => cliente.logoutRedirect({ account: conta });
 
+  // Login renovado sem tela; se a Microsoft exigir tela, vai sozinho para o login no máximo 1 vez por hora
+  // (senão um login que trava viraria um ciclo). Nos outros casos avisa "entre de novo na conta".
   async function token() {
     try {
       return (await cliente.acquireTokenSilent({ scopes: cfg.escopos, account: conta })).accessToken;
     } catch (e) {
-      await cliente.acquireTokenRedirect({ scopes: cfg.escopos });
-      throw e;
+      const cod = e.errorCode || e.name || 'erro';
+      const ultimo = Number(localStorage.getItem('loginAutoEm') || 0);
+      if (Date.now() - ultimo > 36e5) {
+        localStorage.setItem('loginAutoEm', String(Date.now()));
+        destravarLogin();
+        try { await cliente.acquireTokenRedirect({ scopes: cfg.escopos }); } catch (e2) { /* cai no aviso abaixo */ }
+      }
+      throw new Error('login_required (' + cod + ')');
     }
   }
 
