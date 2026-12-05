@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#120B24">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Viagens">
+<title>Viagens</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+/* ===== Temas: cada viagem tem o seu ===== */
+body { --fundo:#14030F; --fundo2:#4A0D38; --card:rgba(255,255,255,.07); --borda:rgba(255,110,190,.18); --texto:#FFF0F8; --cinza:#D4A9C3;
+  --acento:#FF3EA5; --acento2:#FF9AD5; --botao-txt:#fff; --verde:#4ADE80; --vermelho:#FF6B6B; --laranja:#FBBF24; --folha:#22071B; --campo:rgba(255,255,255,.08); }
+body.heroi { --fundo:#030807; --fundo2:#0F3A33; --card:rgba(255,255,255,.06); --borda:rgba(75,227,154,.18); --texto:#E9F7F1; --cinza:#9DBDB2;
+  --acento:#4BE39A; --acento2:#FF4040; --botao-txt:#02140B; --folha:#08201C; }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html { background:#000; }
+body { margin:0; min-height:100vh; color:var(--texto); background:radial-gradient(120% 60% at 50% 0%, var(--fundo2), var(--fundo) 70%) fixed, var(--fundo);
+  font-family:-apple-system,'SF Pro Text',system-ui,'Segoe UI',Roboto,sans-serif; transition:background .3s; }
+button,input { font:inherit; color:inherit; }
+button { cursor:pointer; }
+.app { max-width:560px; margin:0 auto; padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 28px);
+  display:flex; flex-direction:column; gap:12px; }
+.cab { display:flex; align-items:center; justify-content:space-between; }
+.cab h1 { margin:0; font-size:26px; letter-spacing:-.5px; }
+.cab h1 span { color:var(--acento); }
+.redondo { width:40px; height:40px; border-radius:20px; border:1px solid var(--borda); background:var(--card); color:var(--texto); font-size:20px; }
+.abas { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; background:rgba(255,255,255,.06); border:1px solid var(--borda); border-radius:14px; padding:4px; gap:4px; }
+.abas button { border:0; background:none; border-radius:10px; padding:9px 6px; font-size:13px; font-weight:700; color:var(--cinza); line-height:1.2; }
+.abas button.on { background:var(--acento); color:var(--botao-txt); box-shadow:0 0 18px color-mix(in srgb, var(--acento) 45%, transparent); }
+
+/* ===== Cartaz do topo ===== */
+.cartaz { position:relative; border-radius:22px; overflow:hidden; padding:16px 18px 18px; color:#fff; min-height:290px; background:#000 center 30% / cover no-repeat;
+  display:flex; flex-direction:column; gap:4px; border:1px solid var(--borda); box-shadow:0 10px 30px rgba(0,0,0,.45); }
+.cartaz svg.arte { position:absolute; inset:0; width:100%; height:100%; z-index:0; }
+.cartaz > *:not(svg) { position:relative; z-index:1; }
+.cartaz .tag { align-self:flex-start; font-size:11px; font-weight:800; letter-spacing:1.6px; text-transform:uppercase;
+  padding:4px 10px; border-radius:20px; background:rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.25); backdrop-filter:blur(4px); }
+.marca-show { font-family:'Marker Felt','Chalkboard SE','Segoe Print','Comic Sans MS',cursive; font-size:40px; line-height:.95; font-weight:700; letter-spacing:.5px;
+  text-transform:uppercase; text-shadow:0 0 18px rgba(255,62,165,.8), 0 2px 6px rgba(0,0,0,.6); display:flex; flex-direction:column; align-items:flex-start; }
+.marca-show small { font-size:17px; margin-left:60%; margin-top:-2px; }
+.marca-heroi { font-family:'Arial Black','Helvetica Neue',Arial,sans-serif; font-size:36px; font-weight:900; letter-spacing:1px; text-transform:uppercase; line-height:1;
+  background:linear-gradient(180deg,#E8FFF3 0%,#7CF0B4 35%,#1F9E62 60%,#B8FFD9 100%); -webkit-background-clip:text; background-clip:text; color:transparent;
+  filter:drop-shadow(0 0 10px rgba(75,227,154,.55)) drop-shadow(0 2px 2px rgba(0,0,0,.8)); display:flex; flex-direction:column; }
+.marca-heroi small { font-size:12px; letter-spacing:6px; color:#CFE9DE; -webkit-text-fill-color:#CFE9DE; }
+.cartaz .tag2 { font-size:11px; font-weight:800; letter-spacing:2.5px; text-transform:uppercase; opacity:.95; text-shadow:0 1px 6px rgba(0,0,0,.7); }
+.cartaz.com-foto { padding:0; min-height:0; gap:0; background:var(--fundo2); }
+.cartaz .poster { display:block; width:100%; height:auto; }
+.cartaz .painel { padding:12px 16px 16px; display:flex; flex-direction:column; gap:4px;
+  background:linear-gradient(180deg, color-mix(in srgb, var(--fundo2) 85%, #000), var(--fundo)); }
+.cartaz .painel .rot { margin-top:0; }
+.por-cartaz { position:absolute; top:12px; right:12px; z-index:2 !important; border:1px solid rgba(255,255,255,.3); background:rgba(0,0,0,.45);
+  color:#fff; font-size:12px; font-weight:700; border-radius:20px; padding:6px 10px; backdrop-filter:blur(4px); }
+.cartaz .titulo { font-size:22px; font-weight:800; letter-spacing:-.3px; margin-top:6px; text-shadow:0 2px 10px rgba(0,0,0,.6); }
+.cartaz .rot { font-size:13px; opacity:.92; margin-top:10px; text-shadow:0 1px 6px rgba(0,0,0,.6); }
+.grande { font-size:38px; font-weight:800; letter-spacing:-.5px; text-shadow:0 2px 14px rgba(0,0,0,.55); }
+.cartaz.estourou .grande { color:#FFB4B4; }
+.barra { height:8px; background:rgba(255,255,255,.22); border-radius:4px; overflow:hidden; margin-top:6px; }
+.barra i { display:block; height:100%; background:var(--acento); border-radius:4px; box-shadow:0 0 10px var(--acento); }
+.cartaz.estourou .barra i { background:var(--vermelho); box-shadow:0 0 10px var(--vermelho); }
+.duas { display:flex; gap:8px; margin-top:8px; }
+.duas div { flex:1; background:rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.14); backdrop-filter:blur(6px); border-radius:12px; padding:10px; display:flex; flex-direction:column; gap:2px; font-size:12px; }
+.duas b { font-size:16px; }
+
+/* ===== Itens ===== */
+.lista { background:var(--card); border:1px solid var(--borda); border-radius:18px; overflow:hidden; }
+.item { display:flex; align-items:center; gap:10px; padding:12px 12px 12px 12px; border-bottom:1px solid var(--borda); }
+.item:last-child { border-bottom:0; }
+.emoji { width:42px; height:42px; border-radius:12px; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:22px;
+  background:color-mix(in srgb, var(--acento) 16%, transparent); border:1px solid color-mix(in srgb, var(--acento) 30%, transparent); }
+.item .info { flex:1; min-width:0; border:0; background:none; text-align:left; padding:0; display:flex; flex-direction:column; gap:4px; }
+.item .nome { font-weight:700; font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.item .nums { font-size:13px; color:var(--cinza); display:flex; gap:10px; flex-wrap:wrap; }
+.item .nums b { color:var(--texto); font-weight:600; }
+.mini { height:5px; background:rgba(255,255,255,.1); border-radius:3px; overflow:hidden; }
+.mini i { display:block; height:100%; background:var(--verde); }
+.mini i.perto { background:var(--laranja); } .mini i.passou { background:var(--vermelho); }
+.resta { font-size:14px; font-weight:800; text-align:right; min-width:62px; }
+.resta small { display:block; font-weight:500; color:var(--cinza); font-size:11px; }
+.pos { color:var(--verde); } .neg { color:var(--vermelho); }
+.mais { width:44px; height:44px; border-radius:22px; border:0; background:var(--acento); color:var(--botao-txt); font-size:26px; font-weight:700; line-height:1; flex-shrink:0;
+  box-shadow:0 0 14px color-mix(in srgb, var(--acento) 45%, transparent); }
+.botao-linha { border:1px dashed color-mix(in srgb, var(--acento) 55%, transparent); background:var(--card); color:var(--acento); border-radius:14px; padding:14px; font-weight:700; font-size:15px; }
+.geral { background:var(--card); border:1px solid var(--borda); border-radius:18px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+.geral h2 { margin:0; font-size:15px; }
+.geral .l { display:flex; justify-content:space-between; font-size:15px; }
+.geral .l span { color:var(--cinza); }
+.geral .l.tot { border-top:1px solid var(--borda); padding-top:8px; font-weight:800; }
+.dica { font-size:12px; color:var(--cinza); text-align:center; padding:0 10px; }
+
+/* ===== Folha de baixo ===== */
+.vela { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:flex-end; justify-content:center; z-index:9; }
+.folha { background:var(--folha); border-top:1px solid var(--borda); width:100%; max-width:560px; border-radius:22px 22px 0 0; padding:16px 16px calc(env(safe-area-inset-bottom) + 18px);
+  display:flex; flex-direction:column; gap:12px; max-height:88vh; overflow-y:auto; animation:sobe .18s ease-out; }
+@keyframes sobe { from { transform:translateY(40px); } }
+.folha h2 { margin:0; font-size:20px; }
+.folha .sub { font-size:13px; color:var(--cinza); margin-top:-8px; }
+.campo { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--cinza); }
+.campo input { border:1px solid var(--borda); background:var(--campo); border-radius:12px; padding:14px; font-size:17px; color:var(--texto); width:100%; outline:none; }
+.campo input:focus { border-color:var(--acento); }
+.campo input.valor { font-size:30px; font-weight:800; }
+.linha-bot { display:flex; gap:8px; }
+.linha-bot button { flex:1; border:0; border-radius:14px; padding:15px; font-size:17px; font-weight:700; }
+.ok { background:var(--acento); color:var(--botao-txt); } .cancela { background:rgba(255,255,255,.1); }
+.perigo { background:none; border:0; color:var(--vermelho); font-size:15px; padding:10px; }
+.gastos { background:var(--card); border:1px solid var(--borda); border-radius:14px; overflow:hidden; }
+.gasto { display:flex; align-items:center; gap:10px; padding:10px 12px; border-bottom:1px solid var(--borda); font-size:15px; }
+.gasto:last-child { border-bottom:0; }
+.gasto .q { flex:1; min-width:0; } .gasto .q small { display:block; color:var(--cinza); font-size:12px; }
+.gasto .x { border:0; background:rgba(255,107,107,.15); color:var(--vermelho); border-radius:10px; width:34px; height:34px; font-size:16px; }
+.vazio { padding:14px; color:var(--cinza); font-size:14px; text-align:center; }
+.aviso { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 24px); transform:translateX(-50%); background:var(--acento); color:var(--botao-txt); font-weight:700;
+  padding:10px 16px; border-radius:20px; font-size:14px; z-index:20; max-width:90vw; text-align:center; box-shadow:0 6px 20px rgba(0,0,0,.4); }
+</style>
+</head>
+<body>
+<div id="app" class="app"></div>
+<script>
+'use strict';
+// ===== Dados (ficam guardados só neste aparelho) =====
+const CHAVE = 'viagens-v1';
+const INICIAL = {
+  temos: 1738,
+  ativa: 0,
+  viagens: [
+    { nome: 'Henrique e Juliano', tema: 'show', itens: [
+      ['Combustível', 150], ['Lanche da tarde', 40], ['Uber ida e volta', 130],
+      ['Janta', 150], ['Bebida', 200], ['Almoço', 70]] },
+    { nome: 'Vingadores e 1 ano', tema: 'heroi', itens: [
+      ['Combustível', 150], ['Jantar 1 ano', 450], ['Coisas cinema', 60],
+      ['Barraca de praia', 150], ['Almoço', 70], ['Merenda', 30]] }
+  ]
+};
+function novoId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+function criarInicial() {
+  return { temos: INICIAL.temos, ativa: 0, viagens: INICIAL.viagens.map((v) => ({
+    id: novoId(), nome: v.nome, tema: v.tema, itens: v.itens.map(([nome, previsto]) => ({ id: novoId(), nome, previsto, gastos: [] })) })) };
+}
+let D;
+try { D = JSON.parse(localStorage.getItem(CHAVE)); } catch (e) { D = null; }
+if (!D || !Array.isArray(D.viagens)) D = criarInicial();
+function salvar() { try { localStorage.setItem(CHAVE, JSON.stringify(D)); return true; } catch (e) { return false; } }
+salvar();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+// ===== Contas =====
+const soma = (a) => a.reduce((s, x) => s + x, 0);
+const gastoItem = (it) => soma(it.gastos.map((g) => g.v));
+const previstoViagem = (v) => soma(v.itens.map((i) => i.previsto));
+const gastoViagem = (v) => soma(v.itens.map(gastoItem));
+// O que ainda está guardado para cada item (se o item estourou, não guarda nada)
+const reservadoViagem = (v) => soma(v.itens.map((i) => Math.max(0, i.previsto - gastoItem(i))));
+const r2 = (n) => Math.round(n * 100) / 100;
+const fmt = (n) => 'R$ ' + r2(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtC = (n) => { const x = r2(n), d = Number.isInteger(x) ? 0 : 2; return x.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+function lerValor(t) {
+  t = String(t || '').trim().replace(/[R$\s]/g, '');
+  if (!t) return NaN;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  return r2(parseFloat(t));
+}
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function quando(ts) {
+  const d = new Date(ts);
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
+// ===== Tela principal =====
+const $app = document.getElementById('app');
+function viagem() { return D.viagens[Math.min(D.ativa, D.viagens.length - 1)]; }
+
+// ===== Visual de cada viagem (arte desenhada aqui, sem fotos) =====
+const TEMAS = {
+  show: { cor: '#16030F',
+    marca: `<span class="marca-show">Manifesto<small>musical</small></span>`,
+    tag: '05 de dezembro ✦ Fortaleza ✦ Ceará', sub: 'Turnê exclusiva 2026',
+    arte: `
+    <svg class="arte" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sFundo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A0A2C"/><stop offset=".55" stop-color="#22061B"/><stop offset="1" stop-color="#120310"/></linearGradient>
+        <radialGradient id="sBola" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#FFE3F3"/><stop offset=".35" stop-color="#FF5DB8"/><stop offset=".85" stop-color="#C8137A"/><stop offset="1" stop-color="#C8137A" stop-opacity="0"/></radialGradient>
+        <radialGradient id="sHalo" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FF3EA5" stop-opacity=".55"/><stop offset="1" stop-color="#FF3EA5" stop-opacity="0"/></radialGradient>
+        <linearGradient id="sFeixe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF8FD0" stop-opacity=".55"/><stop offset="1" stop-color="#FF8FD0" stop-opacity="0"/></linearGradient>
+        <radialGradient id="sMancha" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FF2E9A" stop-opacity=".7"/><stop offset="1" stop-color="#FF2E9A" stop-opacity="0"/></radialGradient>
+      </defs>
+      <rect width="400" height="300" fill="url(#sFundo)"/>
+      <g fill="none" stroke="#FF9AD5" stroke-opacity=".22">
+        <path d="M-20 70 Q200 0 420 70" stroke-width="1.5"/><path d="M-20 96 Q200 30 420 96" stroke-width="1"/><path d="M-20 122 Q200 62 420 122" stroke-width="1"/></g>
+      <g fill="#FFC2E6">${Array.from({ length: 34 }, (_, i) => { const x = i * 12.5 - 10, y = 70 - Math.sin(Math.PI * (x + 20) / 440) * 52 + (i % 2) * 26; return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i % 3 ? 1.4 : 2.4}" opacity="${0.35 + (i % 4) * 0.15}"/>`; }).join('')}</g>
+      <polygon points="70,0 92,0 190,300 90,300" fill="url(#sFeixe)" opacity=".35"/>
+      <polygon points="320,0 342,0 300,300 210,300" fill="url(#sFeixe)" opacity=".3"/>
+      <text x="200" y="215" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="66" fill="#FF3EA5" opacity=".22" letter-spacing="2">FORTALEZA</text>
+      <text x="200" y="272" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="66" fill="none" stroke="#FF3EA5" stroke-opacity=".22" letter-spacing="2">FORTALEZA</text>
+      <circle cx="-10" cy="10" r="90" fill="url(#sMancha)"/><circle cx="410" cy="300" r="110" fill="url(#sMancha)"/>
+      ${[[352, 52, 20], [380, 120, 11], [318, 104, 8], [30, 250, 18], [76, 278, 10], [356, 232, 24], [300, 268, 12], [250, 284, 8], [120, 292, 14], [395, 190, 9], [12, 170, 8]].map(([x, y, r]) =>
+        `<circle cx="${x}" cy="${y}" r="${r * 2.1}" fill="url(#sHalo)"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#sBola)"/><ellipse cx="${x - r * .35}" cy="${y - r * .42}" rx="${r * .32}" ry="${r * .2}" fill="#fff" opacity=".75"/>`).join('')}
+    </svg>` },
+  heroi: { cor: '#04100E',
+    marca: `<span class="marca-heroi"><small>Vingadores</small>Doomsday</span>`,
+    tag: '🍿 Cinema + 1 ano', sub: '',
+    arte: `
+    <svg class="arte" viewBox="0 0 400 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <radialGradient id="hFundo" cx=".7" cy=".15" r=".95"><stop offset="0" stop-color="#1D5A50"/><stop offset=".45" stop-color="#0B2723"/><stop offset="1" stop-color="#030807"/></radialGradient>
+        <radialGradient id="hExplo" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFE2A0" stop-opacity=".95"/><stop offset=".3" stop-color="#FF9A3C" stop-opacity=".6"/><stop offset="1" stop-color="#FF6A00" stop-opacity="0"/></radialGradient>
+        <linearGradient id="hMascara" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C9D6D2"/><stop offset=".5" stop-color="#6E7F7A"/><stop offset="1" stop-color="#26302D"/></linearGradient>
+        <radialGradient id="hNevoa" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#3DDC84" stop-opacity=".35"/><stop offset="1" stop-color="#3DDC84" stop-opacity="0"/></radialGradient>
+        <filter id="hBorra"><feGaussianBlur stdDeviation="3"/></filter>
+      </defs>
+      <rect width="400" height="300" fill="url(#hFundo)"/>
+      <ellipse cx="300" cy="230" rx="160" ry="70" fill="url(#hNevoa)"/>
+      <ellipse cx="80" cy="60" rx="120" ry="60" fill="url(#hNevoa)"/>
+      <g transform="translate(338 -4) scale(.82)">
+        <path d="M-95 0 C-90 60 -78 120 -60 165 L60 165 C78 120 90 60 95 0 Z" fill="#06120F"/>
+        <path d="M-70 0 C-66 50 -56 95 -40 130 L40 130 C56 95 66 50 70 0 Z" fill="#020605"/>
+        <path d="M-34 28 L34 28 L38 70 L26 112 L0 124 L-26 112 L-38 70 Z" fill="url(#hMascara)" opacity=".9"/>
+        <path d="M-26 56 L-8 58 L-8 64 L-24 62 Z M26 56 L8 58 L8 64 L24 62 Z" fill="#010303"/>
+        <path d="M-14 92 L14 92 L12 98 L-12 98 Z" fill="#0A1311"/>
+        <path d="M0 28 L0 124" stroke="#0A1311" stroke-opacity=".5" stroke-width="1.5"/>
+        <path d="M-26 56 L-8 58 L-8 64 L-24 62 Z M26 56 L8 58 L8 64 L24 62 Z" fill="#3DDC84" opacity=".55" filter="url(#hBorra)"/>
+      </g>
+      <circle cx="210" cy="250" r="90" fill="url(#hExplo)"/>
+      <g stroke-linecap="round"><line x1="410" y1="150" x2="250" y2="196" stroke="#FF2D2D" stroke-width="10" opacity=".35" filter="url(#hBorra)"/>
+        <line x1="410" y1="150" x2="250" y2="196" stroke="#FF5050" stroke-width="3.5"/><line x1="410" y1="150" x2="250" y2="196" stroke="#FFE0E0" stroke-width="1.2"/></g>
+      <g fill="#FFB860">${Array.from({ length: 24 }, (_, i) => `<circle cx="${(i * 53 + 17) % 400}" cy="${150 + (i * 29) % 150}" r="${i % 3 ? 1.1 : 2}" opacity="${0.4 + (i % 5) * 0.12}"/>`).join('')}</g>
+      <rect y="0" width="400" height="300" fill="url(#hNevoa)" opacity=".25"/>
+    </svg>` }
+};
+const ICONES = [
+  [/combust|gasolina|posto/i, '⛽'], [/uber|t[aá]xi|corrida/i, '🚗'], [/lanche|merenda|salgad/i, '🥪'],
+  [/bebida|cerveja|drink/i, '🍻'], [/jantar 1 ano|anivers|1 ano/i, '🥂'], [/janta|jantar/i, '🍽️'], [/almo/i, '🍛'],
+  [/cinema|pipoca/i, '🍿'], [/praia|barraca/i, '🏖️'], [/estaciona/i, '🅿️'], [/ingresso/i, '🎟️'], [/presente/i, '🎁']];
+function icone(nome) { const x = ICONES.find(([r]) => r.test(nome)); return x ? x[1] : '💸'; }
+function temaDe(v) { return v.tema || (D.viagens.indexOf(v) === 0 ? 'show' : 'heroi'); }
+
+function desenhar() {
+  const v = viagem();
+  const tema = TEMAS[temaDe(v)] || TEMAS.show;
+  document.body.className = temaDe(v);
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', tema.cor);
+  const prev = previstoViagem(v), gasto = gastoViagem(v), resta = prev - gasto;
+  const pct = prev > 0 ? Math.min(100, gasto / prev * 100) : 0;
+  const gastoTudo = soma(D.viagens.map(gastoViagem));
+  const reservadoTudo = soma(D.viagens.map(reservadoViagem));
+  const noBolso = D.temos - gastoTudo;
+  const livre = noBolso - reservadoTudo;
+
+  $app.innerHTML = `
+  <div class="cab"><h1>Viagens <span>✦</span></h1><button class="redondo" data-a="menu" aria-label="Opções">⋯</button></div>
+  <div class="abas">${D.viagens.map((x, i) => `<button class="${x === v ? 'on' : ''}" data-a="aba" data-i="${i}">${esc(x.nome)}</button>`).join('')}</div>
+
+  <div class="cartaz ${resta < 0 ? 'estourou' : ''} ${v.capa ? 'com-foto' : ''}">
+    ${v.capa ? `<img class="poster" src="${v.capa}" alt="Cartaz de ${esc(v.nome)}"><div class="painel">` : `${tema.arte}
+    <button class="por-cartaz" data-a="capa">🖼️ Pôr o cartaz</button>
+    ${tema.marca}
+    <span class="tag">${tema.tag}</span>
+    ${tema.sub ? `<span class="tag2">${tema.sub}</span>` : ''}`}
+    <span class="rot">${resta < 0 ? 'Passou do separado' : 'Ainda pode gastar nesta viagem'}</span>
+    <span class="grande">${resta < 0 ? '−' : ''}${fmt(Math.abs(resta))}</span>
+    <div class="barra"><i style="width:${pct}%"></i></div>
+    <div class="duas"><div>Separei<b>${fmt(prev)}</b></div><div>Já gastei<b>${fmt(gasto)}</b></div></div>
+    ${v.capa ? '</div>' : ''}
+  </div>
+
+  <div class="lista">${v.itens.map((it) => {
+    const g = gastoItem(it), r = it.previsto - g;
+    const p = it.previsto > 0 ? g / it.previsto * 100 : (g > 0 ? 101 : 0);
+    const cls = p > 100 ? 'passou' : p >= 80 ? 'perto' : '';
+    return `<div class="item">
+      <span class="emoji" aria-hidden="true">${icone(it.nome)}</span>
+      <button class="info" data-a="item" data-id="${it.id}">
+        <span class="nome">${esc(it.nome)}</span>
+        <span class="nums"><span>Separei <b>${fmtC(it.previsto)}</b></span><span>Gastei <b>${fmtC(g)}</b></span></span>
+        <span class="mini"><i class="${cls}" style="width:${Math.min(100, p)}%"></i></span>
+      </button>
+      <div class="resta ${r < 0 ? 'neg' : 'pos'}">${r < 0 ? '−' : ''}${fmtC(Math.abs(r))}<small>${r < 0 ? 'passou' : 'resta'}</small></div>
+      <button class="mais" data-a="gastar" data-id="${it.id}" aria-label="Lançar gasto em ${esc(it.nome)}">+</button>
+    </div>`;
+  }).join('')}</div>
+  <button class="botao-linha" data-a="novoItem">+ Gasto que não estava no plano</button>
+
+  <div class="geral">
+    <h2>Todas as viagens</h2>
+    <div class="l"><span>Temos</span><b>${fmt(D.temos)}</b></div>
+    <div class="l"><span>Já gastei nas viagens</span><b>${fmt(gastoTudo)}</b></div>
+    <div class="l"><span>Tenho agora</span><b>${fmt(noBolso)}</b></div>
+    <div class="l"><span>Ainda separado p/ gastar</span><b>${fmt(reservadoTudo)}</b></div>
+    <div class="l tot"><span>Sobra livre</span><b class="${livre < 0 ? 'neg' : 'pos'}">${fmt(livre)}</b></div>
+  </div>
+  <p class="dica">Toque no nome de um item para ver, corrigir ou apagar os gastos.<br>Os dados ficam guardados neste iPhone.</p>`;
+}
+
+$app.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const a = b.dataset.a;
+  if (a === 'aba') { D.ativa = +b.dataset.i; salvar(); desenhar(); window.scrollTo(0, 0); }
+  else if (a === 'gastar') folhaGasto(acharItem(b.dataset.id));
+  else if (a === 'item') folhaItem(acharItem(b.dataset.id));
+  else if (a === 'novoItem') folhaNovoItem();
+  else if (a === 'menu') folhaMenu();
+  else if (a === 'capa') escolherCapa();
+});
+function acharItem(id) { return viagem().itens.find((i) => i.id === id); }
+
+// ===== Folhas (janelas que sobem de baixo) =====
+let $vela = null;
+function abrirFolha(html, aoAbrir) {
+  fecharFolha();
+  $vela = document.createElement('div');
+  $vela.className = 'vela';
+  $vela.innerHTML = `<div class="folha" role="dialog">${html}</div>`;
+  $vela.addEventListener('click', (e) => { if (e.target === $vela || e.target.closest('[data-f="fechar"]')) fecharFolha(); });
+  document.body.appendChild($vela);
+  if (aoAbrir) aoAbrir($vela.querySelector('.folha'));
+}
+function fecharFolha() { if ($vela) { $vela.remove(); $vela = null; } }
+function avisar(t) {
+  const d = document.createElement('div'); d.className = 'aviso'; d.textContent = t;
+  document.body.appendChild(d); setTimeout(() => d.remove(), 2200);
+}
+const botoes = (ok) => `<div class="linha-bot"><button class="cancela" data-f="fechar">Cancelar</button><button class="ok" data-f="ok">${ok}</button></div>`;
+
+function folhaGasto(it) {
+  const r = it.previsto - gastoItem(it);
+  abrirFolha(`<h2>${esc(it.nome)}</h2>
+    <div class="sub">${r >= 0 ? 'Resta ' + fmt(r) + ' do que separei' : 'Já passou ' + fmt(-r) + ' do que separei'}</div>
+    <label class="campo">Quanto gastei agora?<input class="valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+    <label class="campo">Observação (opcional)<input class="obs" placeholder="ex.: posto da estrada" autocomplete="off"></label>
+    ${botoes('Lançar')}`, (f) => {
+    const $v = f.querySelector('.valor'), $o = f.querySelector('.obs');
+    setTimeout(() => $v.focus(), 60);
+    const ok = () => {
+      const v = lerValor($v.value);
+      if (!(v > 0)) { avisar('Digite o valor, ex.: 45,90'); $v.focus(); return; }
+      it.gastos.push({ v, obs: $o.value.trim(), em: Date.now() });
+      salvar(); fecharFolha(); desenhar();
+      const nr = it.previsto - gastoItem(it);
+      avisar(fmt(v) + ' em ' + it.nome + (nr >= 0 ? ' · resta ' + fmt(nr) : ' · passou ' + fmt(-nr)));
+    };
+    f.querySelector('[data-f="ok"]').onclick = ok;
+    [$v, $o].forEach((x) => x.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); }));
+  });
+}
+
+function folhaItem(it) {
+  const g = gastoItem(it);
+  abrirFolha(`<h2>${esc(it.nome)}</h2>
+    <div class="sub">Separei ${fmt(it.previsto)} · gastei ${fmt(g)}</div>
+    <div class="gastos">${it.gastos.length ? it.gastos.map((x, i) => `<div class="gasto">
+      <div class="q"><b>${fmt(x.v)}</b><small>${quando(x.em)}${x.obs ? ' · ' + esc(x.obs) : ''}</small></div>
+      <button class="x" data-apaga="${i}" aria-label="Apagar este gasto">✕</button></div>`).join('') : '<div class="vazio">Nenhum gasto lançado ainda.</div>'}</div>
+    <label class="campo">Nome do item<input class="nome" value="${esc(it.nome)}" autocomplete="off"></label>
+    <label class="campo">Quanto separei para isso<input class="prev" inputmode="decimal" value="${fmtC(it.previsto)}" autocomplete="off"></label>
+    ${botoes('Salvar')}
+    <button class="perigo" data-f="remover">Remover este item</button>`, (f) => {
+    f.querySelectorAll('[data-apaga]').forEach((b) => b.onclick = () => {
+      const x = it.gastos[+b.dataset.apaga];
+      if (!confirm('Apagar o gasto de ' + fmt(x.v) + '?')) return;
+      it.gastos.splice(+b.dataset.apaga, 1); salvar(); desenhar(); folhaItem(it);
+    });
+    f.querySelector('[data-f="ok"]').onclick = () => {
+      const nome = f.querySelector('.nome').value.trim();
+      const p = lerValor(f.querySelector('.prev').value);
+      if (!nome) { avisar('Dê um nome ao item'); return; }
+      if (!(p >= 0)) { avisar('Valor separado inválido'); return; }
+      it.nome = nome; it.previsto = p; salvar(); fecharFolha(); desenhar(); avisar('Salvo');
+    };
+    f.querySelector('[data-f="remover"]').onclick = () => {
+      if (!confirm('Remover "' + it.nome + '"' + (it.gastos.length ? ' e os ' + it.gastos.length + ' gasto(s) dele' : '') + '?')) return;
+      const v = viagem(); v.itens.splice(v.itens.indexOf(it), 1); salvar(); fecharFolha(); desenhar();
+    };
+  });
+}
+
+function folhaNovoItem() {
+  abrirFolha(`<h2>Gasto fora do plano</h2>
+    <div class="sub">Vira um item novo em ${esc(viagem().nome)}</div>
+    <label class="campo">O que foi?<input class="nome" placeholder="ex.: estacionamento" autocomplete="off"></label>
+    <label class="campo">Quanto gastei agora? (pode deixar vazio)<input class="valor" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+    <label class="campo">Quanto separei para isso (normalmente 0)<input class="prev" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+    ${botoes('Criar')}`, (f) => {
+    setTimeout(() => f.querySelector('.nome').focus(), 60);
+    f.querySelector('[data-f="ok"]').onclick = () => {
+      const nome = f.querySelector('.nome').value.trim();
+      const v = lerValor(f.querySelector('.valor').value);
+      const p = lerValor(f.querySelector('.prev').value);
+      if (!nome) { avisar('Diga o que foi'); return; }
+      const it = { id: novoId(), nome, previsto: p >= 0 ? p : 0, gastos: [] };
+      if (v > 0) it.gastos.push({ v, obs: '', em: Date.now() });
+      viagem().itens.push(it); salvar(); fecharFolha(); desenhar(); avisar('Item criado');
+    };
+  });
+}
+
+function folhaMenu() {
+  abrirFolha(`<h2>Opções</h2>
+    <label class="campo">Quanto temos no total (para as viagens)<input class="temos" inputmode="decimal" value="${fmtC(D.temos)}" autocomplete="off"></label>
+    <label class="campo">Nome desta viagem<input class="nomev" value="${esc(viagem().nome)}" autocomplete="off"></label>
+    ${botoes('Salvar')}
+    <button class="botao-linha" data-f="capa">🖼️ ${viagem().capa ? 'Trocar a foto da capa' : 'Pôr uma foto na capa'}</button>
+    ${viagem().capa ? '<button class="perigo" data-f="semcapa">Tirar a foto da capa</button>' : ''}
+    <button class="botao-linha" data-f="copiar">Copiar resumo (para mandar no WhatsApp)</button>
+    <button class="perigo" data-f="zerar">Apagar todos os gastos desta viagem</button>
+    <button class="perigo" data-f="tudo">Voltar tudo ao início (planilha original)</button>`, (f) => {
+    f.querySelector('[data-f="ok"]').onclick = () => {
+      const t = lerValor(f.querySelector('.temos').value), n = f.querySelector('.nomev').value.trim();
+      if (!(t >= 0)) { avisar('Valor inválido'); return; }
+      D.temos = t; if (n) viagem().nome = n; salvar(); fecharFolha(); desenhar(); avisar('Salvo');
+    };
+    f.querySelector('[data-f="capa"]').onclick = escolherCapa;
+    const sc = f.querySelector('[data-f="semcapa"]');
+    if (sc) sc.onclick = () => { delete viagem().capa; salvar(); fecharFolha(); desenhar(); };
+    f.querySelector('[data-f="copiar"]').onclick = async () => {
+      const txt = resumo();
+      try { await navigator.clipboard.writeText(txt); avisar('Resumo copiado'); }
+      catch (e) { if (navigator.share) navigator.share({ text: txt }).catch(() => {}); else prompt('Copie o resumo:', txt); }
+    };
+    f.querySelector('[data-f="zerar"]').onclick = () => {
+      if (!confirm('Apagar TODOS os gastos lançados em "' + viagem().nome + '"? Não dá para desfazer.')) return;
+      viagem().itens.forEach((i) => { i.gastos = []; }); salvar(); fecharFolha(); desenhar();
+    };
+    f.querySelector('[data-f="tudo"]').onclick = () => {
+      if (!confirm('Voltar ao começo? Apaga todos os gastos e mudanças das duas viagens.')) return;
+      D = criarInicial(); salvar(); fecharFolha(); desenhar();
+    };
+  });
+}
+
+// A foto escolhida fica só neste iPhone (diminuída para caber na memória do app).
+function escolherCapa() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.onchange = () => {
+    const arq = inp.files && inp.files[0]; if (!arq) return;
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1200 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      const v = viagem(), antes = v.capa;
+      v.capa = c.toDataURL('image/jpeg', 0.88);
+      if (!salvar()) { if (antes) v.capa = antes; else delete v.capa; salvar(); avisar('Não coube na memória. Tente outra foto.'); return; }
+      fecharFolha(); desenhar(); avisar('Capa trocada');
+    };
+    img.onerror = () => avisar('Não consegui abrir essa foto');
+    img.src = URL.createObjectURL(arq);
+  };
+  inp.click();
+}
+
+function resumo() {
+  const linhas = [];
+  D.viagens.forEach((v) => {
+    linhas.push('*' + v.nome + '*');
+    v.itens.forEach((i) => { const g = gastoItem(i); linhas.push('• ' + i.nome + ': separei ' + fmt(i.previsto) + ', gastei ' + fmt(g)); });
+    linhas.push('Total: separei ' + fmt(previstoViagem(v)) + ', gastei ' + fmt(gastoViagem(v)), '');
+  });
+  const gt = soma(D.viagens.map(gastoViagem));
+  linhas.push('Temos ' + fmt(D.temos) + ' · gastei ' + fmt(gt) + ' · tenho agora ' + fmt(D.temos - gt));
+  return linhas.join('\n');
+}
+
+desenhar();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
