@@ -1,6 +1,6 @@
 // Guarda o app Viagens no iPhone para abrir mesmo sem internet (estrada, show...).
-const VERSAO = 'viagens-v4';
-const ARQUIVOS = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+const VERSAO = 'viagens-v5';
+const ARQUIVOS = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'cartaz-manifesto.jpg', 'cartaz-doomsday.jpg'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
 });

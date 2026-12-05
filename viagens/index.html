@@ -176,7 +176,7 @@ function viagem() { return D.viagens[Math.min(D.ativa, D.viagens.length - 1)]; }
 
 // ===== Visual de cada viagem (arte desenhada aqui, sem fotos) =====
 const TEMAS = {
-  show: { cor: '#16030F',
+  show: { cor: '#16030F', poster: 'cartaz-manifesto.jpg',
     marca: `<span class="marca-show">Manifesto<small>musical</small></span>`,
     tag: '05 de dezembro ✦ Fortaleza ✦ Ceará', sub: 'Turnê exclusiva 2026',
     arte: `
@@ -200,7 +200,7 @@ const TEMAS = {
       ${[[352, 52, 20], [380, 120, 11], [318, 104, 8], [30, 250, 18], [76, 278, 10], [356, 232, 24], [300, 268, 12], [250, 284, 8], [120, 292, 14], [395, 190, 9], [12, 170, 8]].map(([x, y, r]) =>
         `<circle cx="${x}" cy="${y}" r="${r * 2.1}" fill="url(#sHalo)"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#sBola)"/><ellipse cx="${x - r * .35}" cy="${y - r * .42}" rx="${r * .32}" ry="${r * .2}" fill="#fff" opacity=".75"/>`).join('')}
     </svg>` },
-  heroi: { cor: '#04100E',
+  heroi: { cor: '#04100E', poster: 'cartaz-doomsday.jpg',
     marca: `<span class="marca-heroi"><small>Vingadores</small>Doomsday</span>`,
     tag: '🍿 Cinema + 1 ano', sub: '',
     arte: `
@@ -236,11 +236,13 @@ const ICONES = [
   [/bebida|cerveja|drink/i, '🍻'], [/jantar 1 ano|anivers|1 ano/i, '🥂'], [/janta|jantar/i, '🍽️'], [/almo/i, '🍛'],
   [/cinema|pipoca/i, '🍿'], [/praia|barraca/i, '🏖️'], [/estaciona/i, '🅿️'], [/ingresso/i, '🎟️'], [/presente/i, '🎁']];
 function icone(nome) { const x = ICONES.find(([r]) => r.test(nome)); return x ? x[1] : '💸'; }
+function capaDe(v) { return v.capa || (v.semCartaz ? '' : ((TEMAS[temaDe(v)] || {}).poster || '')); }
 function temaDe(v) { return v.tema || (D.viagens.indexOf(v) === 0 ? 'show' : 'heroi'); }
 
 function desenhar() {
   const v = viagem();
   const tema = TEMAS[temaDe(v)] || TEMAS.show;
+  const cp = capaDe(v);
   document.body.className = temaDe(v);
   document.querySelector('meta[name="theme-color"]').setAttribute('content', tema.cor);
   const prev = previstoViagem(v), gasto = gastoViagem(v), resta = prev - gasto;
@@ -254,9 +256,9 @@ function desenhar() {
   <div class="cab"><h1>Viagens <span>✦</span></h1><button class="redondo" data-a="menu" aria-label="Opções">⋯</button></div>
   <div class="abas">${D.viagens.map((x, i) => `<button class="${x === v ? 'on' : ''}" data-a="aba" data-i="${i}">${esc(x.nome)}</button>`).join('')}</div>
 
-  <div class="cartaz ${resta < 0 ? 'estourou' : ''} ${v.capa ? 'com-foto' : ''}">
-    ${v.capa ? `<img class="poster" src="${v.capa}" alt="Cartaz de ${esc(v.nome)}"><div class="painel">` : `${tema.arte}
-    <button class="por-cartaz" data-a="capa">🖼️ Pôr o cartaz</button>
+  <div class="cartaz ${resta < 0 ? 'estourou' : ''} ${cp ? 'com-foto' : ''}">
+    ${cp ? `<img class="poster" src="${cp}" alt="Cartaz de ${esc(v.nome)}"><div class="painel">` : `${tema.arte}
+    
     ${tema.marca}
     <span class="tag">${tema.tag}</span>
     ${tema.sub ? `<span class="tag2">${tema.sub}</span>` : ''}`}
@@ -264,7 +266,7 @@ function desenhar() {
     <span class="grande">${resta < 0 ? '−' : ''}${fmt(Math.abs(resta))}</span>
     <div class="barra"><i style="width:${pct}%"></i></div>
     <div class="duas"><div>Separei<b>${fmt(prev)}</b></div><div>Já gastei<b>${fmt(gasto)}</b></div></div>
-    ${v.capa ? '</div>' : ''}
+    ${cp ? '</div>' : ''}
   </div>
 
   <div class="lista">${v.itens.map((it) => {
@@ -402,8 +404,8 @@ function folhaMenu() {
     <label class="campo">Quanto temos no total (para as viagens)<input class="temos" inputmode="decimal" value="${fmtC(D.temos)}" autocomplete="off"></label>
     <label class="campo">Nome desta viagem<input class="nomev" value="${esc(viagem().nome)}" autocomplete="off"></label>
     ${botoes('Salvar')}
-    <button class="botao-linha" data-f="capa">🖼️ ${viagem().capa ? 'Trocar a foto da capa' : 'Pôr uma foto na capa'}</button>
-    ${viagem().capa ? '<button class="perigo" data-f="semcapa">Tirar a foto da capa</button>' : ''}
+    <button class="botao-linha" data-f="capa">🖼️ Trocar o cartaz por uma foto do iPhone</button>
+    ${capaDe(viagem()) ? '<button class="perigo" data-f="semcapa">Usar a arte desenhada no lugar do cartaz</button>' : '<button class="botao-linha" data-f="volta">Voltar o cartaz original</button>'}
     <button class="botao-linha" data-f="copiar">Copiar resumo (para mandar no WhatsApp)</button>
     <button class="perigo" data-f="zerar">Apagar todos os gastos desta viagem</button>
     <button class="perigo" data-f="tudo">Voltar tudo ao início (planilha original)</button>`, (f) => {
@@ -414,7 +416,9 @@ function folhaMenu() {
     };
     f.querySelector('[data-f="capa"]').onclick = escolherCapa;
     const sc = f.querySelector('[data-f="semcapa"]');
-    if (sc) sc.onclick = () => { delete viagem().capa; salvar(); fecharFolha(); desenhar(); };
+    if (sc) sc.onclick = () => { delete viagem().capa; viagem().semCartaz = true; salvar(); fecharFolha(); desenhar(); };
+    const vo = f.querySelector('[data-f="volta"]');
+    if (vo) vo.onclick = () => { delete viagem().capa; delete viagem().semCartaz; salvar(); fecharFolha(); desenhar(); };
     f.querySelector('[data-f="copiar"]').onclick = async () => {
       const txt = resumo();
       try { await navigator.clipboard.writeText(txt); avisar('Resumo copiado'); }
@@ -434,8 +438,10 @@ function folhaMenu() {
 // A foto escolhida fica só neste iPhone (diminuída para caber na memória do app).
 function escolherCapa() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+  inp.style.cssText = 'position:fixed;left:-1000px;top:0;opacity:0';
+  document.body.appendChild(inp);
   inp.onchange = () => {
-    const arq = inp.files && inp.files[0]; if (!arq) return;
+    const arq = inp.files && inp.files[0]; inp.remove(); if (!arq) return;
     const img = new Image();
     img.onload = () => {
       const k = Math.min(1, 1200 / Math.max(img.width, img.height));
@@ -443,7 +449,7 @@ function escolherCapa() {
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(img.src);
       const v = viagem(), antes = v.capa;
-      v.capa = c.toDataURL('image/jpeg', 0.88);
+      v.capa = c.toDataURL('image/jpeg', 0.88); delete v.semCartaz;
       if (!salvar()) { if (antes) v.capa = antes; else delete v.capa; salvar(); avisar('Não coube na memória. Tente outra foto.'); return; }
       fecharFolha(); desenhar(); avisar('Capa trocada');
     };
