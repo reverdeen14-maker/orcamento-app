@@ -18,7 +18,21 @@ const Dados = (() => {
 
   // ---------- login Microsoft ----------
   async function iniciar() {
-    const preferirDemo = localStorage.getItem('modoDemo') === '1';
+    // Retorno do login da Microsoft tem prioridade sobre a demonstração:
+    // se a URL traz um código (ou erro) de autorização, o login precisa ser
+    // processado antes de qualquer coisa, senão o código se perde e o app
+    // fica preso na demonstração.
+    const retornoLogin = /[?#&](code|error)=/.test(location.href);
+    if (retornoLogin) localStorage.removeItem('modoDemo');
+    let preferirDemo = !retornoLogin && localStorage.getItem('modoDemo') === '1';
+    // Se a demonstração não existe nesta implantação (sem demo-data.json),
+    // não travar nela: volta para a tela de login em vez de repetir o erro.
+    if (preferirDemo) {
+      try {
+        const r = await fetch('demo-data.json', { method: 'HEAD', cache: 'no-cache' });
+        if (!r.ok) { localStorage.removeItem('modoDemo'); preferirDemo = false; }
+      } catch (e) { /* sem internet: mantém a demonstração, que pode estar em cache */ }
+    }
     if (!cfg.clientId || !window.msal || preferirDemo) { modo = 'demo'; return { modo, conta: null }; }
     cliente = new window.msal.PublicClientApplication({
       auth: { clientId: cfg.clientId, authority: 'https://login.microsoftonline.com/consumers',
