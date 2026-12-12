@@ -13,6 +13,7 @@
     av: { tipo: 'Despesa', venc: isoHoje, desc: '', cat: '', valor: '' },
     of: { servidor: localStorage.getItem('ofServidor') || '', itens: [], buscando: false },
     fx: { tipo: 'Todas', ativas: false }, avTodos: false, envMes: null, envv: {}, abertura: true,
+    fc: { cartao: '', mes: isoHoje.slice(0, 7), dia: '', chave: '' },
     lb: { inscrito: false, perm: 'Notification' in window ? Notification.permission : 'default', ocupado: false, info: '' }
   };
   // tocar na notificação abre o app já na lista de contas (…/?aba=contas)
@@ -371,21 +372,54 @@
     return cabecalho('Compromissos', nomeMes(m.mesRef)) + segmento([['pagar', 'A pagar'], ['receber', 'A receber'], ['mesada', 'Mesada Miguel']], st.sub, 'sub') + corpo;
   }
 
-  function regraCartao(nome) {
-    const c = st.m.cartoes.find((x) => x['Cartão'] === nome) || { Fechamento: 14, Vencimento: 25 };
-    return { fe: Number(c.Fechamento), ve: Number(c.Vencimento) };
+  // Fechamento editável mês a mês: a tbCartoes guarda linhas extras "Cartão|AAAA-MM" com o dia
+  // a partir do qual a compra daquele mês vai para a próxima fatura (ex.: "Bradesco|2026-12", 15).
+  // A fórmula da planilha procura o cartão pelo nome exato, então a linha extra não mexe no padrão;
+  // quem faz a compra cair na fatura certa é a coluna "Ajuste 1ª fatura" (ver ajustePrimeiraFatura).
+  const cartoesBase = () => st.m.cartoes.filter((c) => c['Cartão'] && !String(c['Cartão']).includes('|'));
+  function fechamentoMes(nome, ano, mes) {
+    const linha = st.m.cartoes.find((c) => c['Cartão'] === nome + '|' + ano + '-' + String(mes + 1).padStart(2, '0'));
+    const dia = linha ? Number(linha.Fechamento) : NaN;
+    return Number.isInteger(dia) && dia >= 1 && dia <= 31 ? dia : null;
+  }
+  function regraCartao(nome, ano, mes) {
+    const c = cartoesBase().find((x) => x['Cartão'] === nome) || { Fechamento: 14, Vencimento: 25 };
+    const fePadrao = Number(c.Fechamento);
+    const feMes = ano == null ? null : fechamentoMes(nome, ano, mes);
+    return { fe: feMes || fePadrao, fePadrao, ve: Number(c.Vencimento) };
+  }
+  // Mês (índice) da 1ª fatura de uma compra, com um dia de corte dado. O termo do vencimento usa
+  // sempre o fechamento padrão: só o dia de corte muda de mês para mês, o vencimento não.
+  function idxComCorte(nome, iso, corte) {
+    const { fePadrao, ve } = regraCartao(nome);
+    const [a, m, d] = iso.split('-').map(Number);
+    return idxDe(a, m - 1) + (d >= corte ? 1 : 0) + (ve <= fePadrao ? 1 : 0);
   }
   function faturaDaCompra(nome, iso) {
-    const { fe, ve } = regraCartao(nome);
-    const [a, m, d] = iso.split('-').map(Number);
-    const mf = m + (d >= fe ? 1 : 0) + (ve <= fe ? 1 : 0);
-    return new Date(a, mf - 1, ve);
+    const [a, m] = iso.split('-').map(Number);
+    const { fe, ve } = regraCartao(nome, a, m - 1);
+    const { ano, mes } = deIdx(idxComCorte(nome, iso, fe));
+    return new Date(ano, mes, ve);
+  }
+  // Valor para a coluna "Ajuste 1ª fatura": só quando o fechamento do mês manda a compra para uma
+  // fatura diferente da que a planilha calcularia com o fechamento padrão.
+  function ajustePrimeiraFatura(nome, iso) {
+    const [a, m] = iso.split('-').map(Number);
+    const { fe, fePadrao } = regraCartao(nome, a, m - 1);
+    const desejado = idxComCorte(nome, iso, fe);
+    if (desejado === idxComCorte(nome, iso, fePadrao)) return '';
+    const { ano, mes } = deIdx(desejado);
+    return Dados.paraSerie(new Date(ano, mes, 1));
   }
   function periodo(nome, i) {
-    const { fe, ve } = regraCartao(nome);
+    const { fePadrao, ve } = regraCartao(nome);
     const { ano, mes } = deIdx(i);
-    const fim = new Date(ano, mes - (ve <= fe ? 1 : 0), fe - 1);
-    const ini = new Date(fim.getFullYear(), fim.getMonth() - 1, fe);
+    const mesFim = new Date(ano, mes - (ve <= fePadrao ? 1 : 0), 1);
+    const fe = fechamentoMes(nome, mesFim.getFullYear(), mesFim.getMonth()) || fePadrao;
+    const fim = new Date(mesFim.getFullYear(), mesFim.getMonth(), fe - 1);
+    const mesIni = new Date(fim.getFullYear(), fim.getMonth() - 1, 1);
+    const feIni = fechamentoMes(nome, mesIni.getFullYear(), mesIni.getMonth()) || fePadrao;
+    const ini = new Date(mesIni.getFullYear(), mesIni.getMonth(), feIni);
     const f = (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0');
     return 'Fecha dia ' + fe + ' · compras de ' + f(ini) + ' a ' + f(fim) + ' · vence ' + String(ve).padStart(2, '0') + '/' + String(mes + 1).padStart(2, '0');
   }
@@ -394,11 +428,11 @@
     const m = st.m;
     const ref = mesDaSerie(m.mesRef);
     if (st.fat.idx == null) st.fat.idx = idxDe(ref.ano, ref.mes);
-    if (!st.fat.cartao) st.fat.cartao = (m.cartoes[0] || {})['Cartão'];
+    if (!cartoesBase().some((c) => c['Cartão'] === st.fat.cartao)) st.fat.cartao = (cartoesBase()[0] || {})['Cartão'];
     const i = st.fat.idx;
     const daFatura = (nome) => m.compras.filter((x) => x['Cartão'] === nome && typeof x.IdxIni === 'number' && x.IdxIni <= i && i <= x.IdxFim);
     const soma = (l) => l.reduce((t, x) => t + (Number(x['Valor parcela']) || 0), 0);
-    const chips = m.cartoes.map((c) => {
+    const chips = cartoesBase().map((c) => {
       const nome = c['Cartão'], on = nome === st.fat.cartao;
       return '<button class="cartao ' + (on ? 'on' : '') + '" data-a="cartao" data-v="' + esc(nome) + '"><span>' + esc(nome) + '</span><b>' + brl(soma(daFatura(nome))) + '</b><span class="pp">vence dia ' + c.Vencimento + '</span></button>';
     }).join('');
@@ -480,7 +514,7 @@
   function telaLancar() {
     const l = st.lanc, m = st.m;
     const parcelado = l.forma === 'cartao' && !l.mensal && l.parcelas > 1;
-    if (!l.cartao) l.cartao = (m.cartoes[0] || {})['Cartão'] || '';
+    if (!cartoesBase().some((c) => c['Cartão'] === l.cartao)) l.cartao = (cartoesBase()[0] || {})['Cartão'] || '';
     const cat = m.categorias.find((c) => c.Categoria === l.cat);
     const envTxt = !cat ? '' : cat.Natureza === 'Fora do orçamento' ? 'Fora do orçamento da família.' : cat.Envelope ? 'Envelope ' + cat.Envelope + ': abate do limite do mês.' : 'Sem envelope: entra direto na categoria.';
     let extra = '';
@@ -488,7 +522,7 @@
       const v = faturaDaCompra(l.cartao, l.data);
       const f = (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getFullYear()).slice(2);
       const ult = new Date(v.getFullYear(), v.getMonth() + l.parcelas - 1, v.getDate());
-      extra = '<div class="campo-bloco"><span class="cinza">Cartão</span><div class="chips">' + m.cartoes.map((c) => '<button class="chip ' + (c['Cartão'] === l.cartao ? 'on' : '') + '" data-a="lc" data-v="' + esc(c['Cartão']) + '">' + esc(c['Cartão']) + '</button>').join('') + '</div></div>'
+      extra = '<div class="campo-bloco"><span class="cinza">Cartão</span><div class="chips">' + cartoesBase().map((c) => '<button class="chip ' + (c['Cartão'] === l.cartao ? 'on' : '') + '" data-a="lc" data-v="' + esc(c['Cartão']) + '">' + esc(c['Cartão']) + '</button>').join('') + '</div></div>'
         + '<div class="campo"><span class="cinza">Parcelas</span><div class="passo"><button data-a="parc" data-d="-1" aria-label="Menos parcelas">−</button><b>' + (l.mensal ? 'Mensal' : l.parcelas === 1 ? 'À vista' : l.parcelas + 'x') + '</b><button data-a="parc" data-d="1" aria-label="Mais parcelas">+</button></div></div>'
         + '<label class="campo"><span class="cinza">Assinatura mensal</span><input type="checkbox" data-c="lanc.mensal"' + (l.mensal ? ' checked' : '') + '></label>'
         + '<div class="info">Cai na fatura que vence ' + f(v) + (l.mensal ? ' e todo mês depois' : l.parcelas > 1 ? ' · última em ' + f(ult) : '') + '<br><span>' + esc(periodo(l.cartao, idxDe(v.getFullYear(), v.getMonth()))) + '</span></div>';
@@ -603,6 +637,28 @@
       }).join('')
       + '<div class="botoes"><button class="btn" data-a="salvarEnvs">' + (nMud ? 'Salvar ' + nMud + (nMud === 1 ? ' limite' : ' limites') : 'Salvar limites') + '</button>'
       + (nMud ? '<button class="btn sec" data-a="descartarEnvs">Desfazer</button>' : '') + '</div>';
+    const fc = st.fc;
+    if (!cartoesBase().some((c) => c['Cartão'] === fc.cartao))
+      fc.cartao = cartoesBase().some((c) => c['Cartão'] === 'Bradesco') ? 'Bradesco' : (cartoesBase()[0] || {})['Cartão'] || '';
+    const [fcAno, fcMes] = fc.mes.split('-').map(Number);
+    const fcDefinido = fc.cartao && fcAno ? fechamentoMes(fc.cartao, fcAno, fcMes - 1) : null;
+    if (fc.chave !== fc.cartao + '|' + fc.mes) { fc.chave = fc.cartao + '|' + fc.mes; fc.dia = fcDefinido ? String(fcDefinido) : ''; }
+    const fcPadrao = regraCartao(fc.cartao).fePadrao;
+    const fcLista = st.m.cartoes.filter((c) => String(c['Cartão'] || '').startsWith(fc.cartao + '|'))
+      .sort((a, b) => String(a['Cartão']).localeCompare(String(b['Cartão'])))
+      .map((c) => { const [a, mm] = String(c['Cartão']).split('|')[1].split('-').map(Number);
+        return '<div class="item"><span class="cresce">' + MESES[mm - 1] + '/' + a + '</span><span class="cinza">compras a partir do dia ' + esc(c.Fechamento) + ' vão pra próxima fatura</span></div>'; }).join('');
+    const fechamento = '<p class="dica">Cada mês o banco pode fechar num dia diferente. Olhe na fatura e informe o primeiro dia em que a compra já cai na próxima fatura: se a compra do dia 15 já vai pra próxima, coloque 15. Sem definir, vale o padrão do cartão.</p>'
+      + '<div class="chips">' + cartoesBase().map((c) => '<button class="chip ' + (c['Cartão'] === fc.cartao ? 'on' : '') + '" data-a="fcCartao" data-v="' + esc(c['Cartão']) + '">' + esc(c['Cartão']) + '</button>').join('') + '</div>'
+      + '<div class="mini-form"><label class="campo"><span class="cinza">Mês</span><input type="month" data-c="fc.mes" value="' + esc(fc.mes) + '"></label>'
+      + '<label class="campo"><span class="cinza">Compras a partir do dia</span><input inputmode="numeric" data-c="fc.dia" value="' + esc(fc.dia) + '" placeholder="' + fcPadrao + '"></label>'
+      + '<p class="dica">' + (fcAno && fcAno !== pl.ano
+          ? 'Esse mês é da planilha de ' + fcAno + '. Troque o ano em Planilha e conta para definir o fechamento dele.'
+          : fcDefinido
+            ? 'Em ' + MESES[fcMes - 1] + '/' + fcAno + ', compras do ' + esc(fc.cartao) + ' a partir do dia ' + fcDefinido + ' vão pra próxima fatura.'
+            : 'Sem fechamento definido para ' + MESES[fcMes - 1] + '/' + fcAno + ': vale o padrão do ' + esc(fc.cartao) + ', compras a partir do dia ' + fcPadrao + ' vão pra próxima fatura.')
+      + '</p><button class="btn" data-a="salvarFechamento">Salvar fechamento</button></div>'
+      + (fcLista ? '<h3 class="sub-tit">Fechamentos definidos · ' + esc(fc.cartao) + '</h3>' + fcLista : '');
     const of = st.of;
     const ofCorpo = '<p class="dica">Importa as compras e os pagamentos do banco por Open Finance. Precisa de um servidor de conexão (veja LEIAME.md, parte 4). Enquanto não houver, nada é enviado a lugar nenhum.</p>'
       + '<label class="campo"><span class="cinza">Servidor</span><input data-c="of.servidor" value="' + esc(of.servidor) + '" placeholder="https://…"></label>'
@@ -634,6 +690,7 @@
       + secao('valores', 'VM', '#B45309', 'Valores do mês', 'Quando uma conta muda só num mês', valores)
       + secao('avulsos', 'AV', '#6D28D9', 'Gastos avulsos', 'Aniversários, IPVA, revisões…', avulsos)
       + secao('envelopes', 'EN', '#0F766E', 'Limites dos envelopes', 'Mês de ' + MESES[st.envMes], envs)
+      + secao('fechamento', 'FC', '#0E7490', 'Fechamento do cartão', 'Dia em que a compra vai pra próxima fatura', fechamento)
       + secao('lembretes', '🔔', '#E9A21C', 'Lembretes no celular', 'Aviso das contas do dia às 6h', lbCorpo)
       + secao('openfinance', 'OF', '#45454A', 'Conexões bancárias', 'Open Finance (precisa de servidor)', ofCorpo)
       + secao('instalar', 'IN', '#B42318', 'Instalar no iPhone', 'Ícone na tela de início', instalar)
@@ -787,7 +844,7 @@
     st[caminho[0]][caminho[1]] = v;
     if (caminho.join('.') === 'of.servidor') { localStorage.setItem('ofServidor', v); return true; }
     if (caminho.join('.') === 'lanc.mensal') { if (v) st.lanc.parcelas = 1; return true; }
-    return ['lanc.data', 'lanc.cat', 'lanc.valor'].includes(caminho.join('.'));
+    return ['lanc.data', 'lanc.cat', 'lanc.valor', 'fc.mes'].includes(caminho.join('.'));
   }
   $app.addEventListener('input', (e) => { if (e.target.dataset.c && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'date') campo(e.target); });
   // Campo de digitar: o "change" chega quando o teclado fecha, no mesmo toque do botão Salvar.
@@ -927,6 +984,11 @@
       if (Math.round(valor * 100) !== Math.round((Number(x['Valor parcela']) || 0) * 100)) mud['Valor parcela'] = valor;
       if (String(parcelas) !== String(x.Parcelas)) mud.Parcelas = parcelas;
       if (f.cat !== x.Categoria) mud.Categoria = f.cat;
+      if (mud.Data !== undefined || f.cartao !== x['Cartão']) {
+        const ajuste = ajustePrimeiraFatura(f.cartao, f.data);
+        const atual = typeof x['Ajuste 1ª fatura'] === 'number' ? Math.floor(x['Ajuste 1ª fatura']) : '';
+        if (ajuste !== atual) mud['Ajuste 1ª fatura'] = ajuste;
+      }
       if (!Object.keys(mud).length) { st.folha = null; avisar('Nada mudou.'); return; }
       st.folha = null;
       gravar(() => Dados.alterar('tbCartao', x._i, mud), 'Compra corrigida.');
@@ -940,7 +1002,7 @@
       const limpar = () => { st.lanc = { ...st.lanc, valor: '', desc: '', comp: '', parcelas: 1, mensal: false, modoValor: 'total' }; st.aba = 'inicio'; };
       if (l.forma === 'cartao') {
         const linha = { Data: serieISO(l.data), 'Descrição': l.desc.trim(), 'Cartão': l.cartao, 'Valor parcela': valorParcela(l),
-          Parcelas: l.mensal ? 'Mensal' : l.parcelas, Categoria: l.cat, Envelope: '', 'Ajuste 1ª fatura': '' };
+          Parcelas: l.mensal ? 'Mensal' : l.parcelas, Categoria: l.cat, Envelope: '', 'Ajuste 1ª fatura': ajustePrimeiraFatura(l.cartao, l.data) };
         gravar(() => Dados.adicionar('tbCartao', linha), 'Compra salva no Cartão.', null).then((ok) => { if (ok) { limpar(); desenhar(); } });
       } else {
         const linha = { Data: serieISO(l.data), Tipo: l.tipo, 'Descrição': l.desc.trim(), Categoria: l.cat, Compromisso: l.comp, Envelope: '', Valor: valor };
@@ -1100,6 +1162,38 @@
         desenhar();
       });
     },
+    fcCartao: (d) => { st.fc.cartao = d.v; desenhar(); },
+    salvarFechamento: () => {
+      const fc = st.fc, dia = Number(String(fc.dia).trim());
+      if (!fc.cartao || !fc.mes) { avisar('Escolha o cartão e o mês.'); return; }
+      if (!Number.isInteger(dia) || dia < 1 || dia > 31) { avisar('O dia precisa ser de 1 a 31.'); return; }
+      const [ano, mes] = fc.mes.split('-').map(Number);
+      if (ano !== Dados.planilha().ano) { avisar('Esse mês é da planilha de ' + ano + '. Troque o ano em Planilha e conta para definir o fechamento dele.'); return; }
+      const chave = fc.cartao + '|' + fc.mes;
+      const existente = st.m.cartoes.find((c) => c['Cartão'] === chave);
+      const { fePadrao, ve } = regraCartao(fc.cartao);
+      const corteAntigo = fechamentoMes(fc.cartao, ano, mes - 1) || fePadrao;
+      const ajusteDe = (idx, padrao) => { if (idx === padrao) return ''; const x = deIdx(idx); return Dados.paraSerie(new Date(x.ano, x.mes, 1)); };
+      // Compras já lançadas nesse mês de compra: corrige só as que seguiam a regra (ajuste vazio ou
+      // o que a regra antiga mandava); ajuste manual diferente fica como está.
+      const corrigir = st.m.compras.filter((x) => x['Cartão'] === fc.cartao && typeof x.Data === 'number'
+        && mesDaSerie(Math.floor(x.Data)).ano === ano && mesDaSerie(Math.floor(x.Data)).mes === mes - 1)
+        .map((x) => {
+          const iso = isoDe(x.Data), padrao = idxComCorte(fc.cartao, iso, fePadrao);
+          const novo = ajusteDe(idxComCorte(fc.cartao, iso, dia), padrao);
+          const daRegraAntiga = ajusteDe(idxComCorte(fc.cartao, iso, corteAntigo), padrao);
+          const atual = typeof x['Ajuste 1ª fatura'] === 'number' ? Math.floor(x['Ajuste 1ª fatura']) : '';
+          return { x, novo, atual, daRegraAntiga };
+        })
+        .filter((r) => r.novo !== r.atual && (r.atual === '' || r.atual === r.daRegraAntiga));
+      const msg = 'Fechamento de ' + MESES[mes - 1] + '/' + ano + ' salvo: compras do ' + fc.cartao + ' a partir do dia ' + dia + ' vão pra próxima fatura.'
+        + (corrigir.length ? ' ' + corrigir.length + (corrigir.length === 1 ? ' compra corrigida.' : ' compras corrigidas.') : '');
+      gravar(async () => {
+        if (existente) await Dados.alterar('tbCartoes', existente._i, { Fechamento: dia, Vencimento: ve });
+        else await Dados.adicionar('tbCartoes', { 'Cartão': chave, Fechamento: dia, Vencimento: ve });
+        for (const r of corrigir) await Dados.alterar('tbCartao', r.x._i, { 'Ajuste 1ª fatura': r.novo });
+      }, msg);
+    },
     avtipo: (d) => { st.av.tipo = d.v; desenhar(); },
     salvarAvulso: () => {
       const a = st.av, valor = numBR(a.valor);
@@ -1116,7 +1210,7 @@
         if (!r.ok) throw new Error('servidor respondeu ' + r.status);
         const j = await r.json();
         const ja = JSON.parse(localStorage.getItem('ofImportados') || '[]');
-        const nomes = st.m.cartoes.map((c) => c['Cartão']);
+        const nomes = cartoesBase().map((c) => c['Cartão']);
         of.itens = (j.transactions || []).filter((t) => !ja.includes(t.id)).map((t) => {
           const cartao = t.source && t.source.type === 'credit_card' && nomes.includes(t.source.name) ? t.source.name : '';
           return { ...t, sel: true, cat: '', cartao, destino: cartao ? 'Cartão ' + cartao : (t.amount < 0 ? 'Fluxo · Saída' : 'Fluxo · Entrada') };
@@ -1132,7 +1226,7 @@
       await gravar(async () => {
         for (const t of sel) {
           const data = serieISO(t.date.slice(0, 10)), v = Math.abs(t.amount);
-          if (t.cartao) await Dados.adicionar('tbCartao', { Data: data, 'Descrição': t.description, 'Cartão': t.cartao, 'Valor parcela': v, Parcelas: 1, Categoria: t.cat, Envelope: '', 'Ajuste 1ª fatura': '' });
+          if (t.cartao) await Dados.adicionar('tbCartao', { Data: data, 'Descrição': t.description, 'Cartão': t.cartao, 'Valor parcela': v, Parcelas: 1, Categoria: t.cat, Envelope: '', 'Ajuste 1ª fatura': ajustePrimeiraFatura(t.cartao, t.date.slice(0, 10)) });
           else await Dados.adicionar('tbFluxo', { Data: data, Tipo: t.amount < 0 ? 'Saída' : 'Entrada', 'Descrição': t.description, Categoria: t.cat, Compromisso: '', Envelope: '', Valor: v });
           ja.push(t.id);
         }
