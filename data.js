@@ -213,6 +213,9 @@ const Dados = (() => {
   // 1) O saldo inicial do ano novo (Config!C6) = "Fluxo de Caixa Líquido" de dezembro do ano anterior (Orçamento!P27).
   // 2) Compra no cartão lançada no ano anterior com parcela no ano novo é copiada para o Cartão do ano novo
   //    (mesma Data + Descrição + Cartão = já copiada). Só acrescenta; nunca apaga nem altera nada no ano novo.
+  // 3) Fechamento editável de dezembro do ano anterior (linha "Cartão|AAAA-12" da tbCartoes) é copiado
+  //    para a planilha nova, se ainda não existir lá: é ele que monta o início do período da fatura
+  //    de janeiro (ex.: corte 15 em dez/2026 → fatura de jan/2027 começa em 15/12, não no padrão).
   // Roda até o fim de fevereiro do ano novo, no máximo a cada 20 minutos (ou logo depois de uma gravação).
   const idsArq = {};
   async function idDe(p) {
@@ -225,7 +228,7 @@ const Dados = (() => {
     if (!forcar && Date.now() - ult < 20 * 60e3) return null;
     localStorage.setItem('ligacaoEm', String(Date.now()));
     const hoje = new Date(), ps = cfg.planilhas.slice().sort((a, b) => a.ano - b.ano);
-    const res = { saldo: null, compras: 0, ano: null, mudouAberta: false };
+    const res = { saldo: null, compras: 0, fechamentos: 0, ano: null, mudouAberta: false };
     for (let k = 0; k + 1 < ps.length; k++) {
       const ant = ps[k], nov = ps[k + 1];
       if (nov.ano !== ant.ano + 1 || hoje >= new Date(nov.ano, 2, 1) || hoje < new Date(ant.ano, 10, 1)) continue;
@@ -259,10 +262,38 @@ const Dados = (() => {
         await api('POST', wn + "/tables('tbCartao')/rows/add", { values: linhas }, 0, true);
         res.compras += linhas.length;
       }
+      // 3) fechamentos de dezembro do ano anterior que ainda não existem na planilha nova
+      try {
+        const caA = await api('GET', wa + "/tables('tbCartoes')/range?$select=values", undefined, 0, true);
+        const caN = await api('GET', wn + "/tables('tbCartoes')/range?$select=values,address", undefined, 0, true);
+        const ha = caA.values[0], hn = caN.values[0];
+        const ih = (cab, h) => cab.indexOf(h);
+        if (ih(ha, 'Cartão') >= 0 && ih(ha, 'Fechamento') >= 0 && ih(hn, 'Cartão') >= 0) {
+          const sufixo = '|' + ant.ano + '-12';
+          const jaTem = new Set(caN.values.slice(1).map((l) => String(l[ih(hn, 'Cartão')] || '')));
+          const faltamF = caA.values.slice(1).filter((l) => {
+            const nome = String(l[ih(ha, 'Cartão')] || ''), dia = Number(l[ih(ha, 'Fechamento')]);
+            if (!nome.endsWith(sufixo) || !Number.isInteger(dia) || dia < 1 || dia > 31 || jaTem.has(nome)) return false;
+            jaTem.add(nome); // se a planilha antiga tiver a linha repetida, copia uma só
+            return true;
+          });
+          if (faltamF.length) {
+            // colunas calculadas da planilha nova vão vazias (o Excel preenche), como nas compras
+            const m = /!\$?([A-Z]+)\$?(\d+)/.exec(caN.address), lin = Number(m[2]) + 1, c0 = colNum(m[1]);
+            const end = m[1] + lin + ':' + colLetra(c0 + hn.length - 1) + lin;
+            const aba = caN.address.split('!')[0].replace(/^'|'$/g, '').replace(/''/g, "'");
+            const fs = (await api('GET', wn + folha(aba) + "/range(address='" + end + "')?$select=formulas", undefined, 0, true)).formulas[0];
+            const calc = fs.map((f) => typeof f === 'string' && f.startsWith('='));
+            const linhas = faltamF.map((l) => hn.map((h, i) => (calc[i] ? null : (ih(ha, h) >= 0 ? l[ih(ha, h)] : ''))));
+            await api('POST', wn + "/tables('tbCartoes')/rows/add", { values: linhas }, 0, true);
+            res.fechamentos += linhas.length;
+          }
+        }
+      } catch (e) { /* fechamento de dezembro não pode travar saldo/compras; tenta de novo depois */ }
       res.ano = nov.ano;
-      if ((res.saldo || res.compras) && String(planilha().ano) === String(nov.ano)) res.mudouAberta = true;
+      if ((res.saldo || res.compras || res.fechamentos) && String(planilha().ano) === String(nov.ano)) res.mudouAberta = true;
     }
-    return res.saldo || res.compras ? res : null;
+    return res.saldo || res.compras || res.fechamentos ? res : null;
   }
 
   // ---------- carregar tudo ----------

@@ -72,6 +72,7 @@
       const partes = [];
       if (r.saldo) partes.push('saldo inicial ' + rs(r.saldo.para));
       if (r.compras) partes.push(r.compras + (r.compras > 1 ? ' compras do cartão copiadas' : ' compra do cartão copiada'));
+      if (r.fechamentos) partes.push(r.fechamentos > 1 ? 'fechamentos de dezembro copiados' : 'fechamento de dezembro copiado');
       setTimeout(() => avisar('Planilha ' + r.ano + ' atualizada: ' + partes.join(' · ') + '.'), 2600);
       if (r.mudouAberta) recarregarSemLigar();
     }).catch(() => { /* tenta de novo na próxima abertura */ });
@@ -647,12 +648,12 @@
     const fcLista = st.m.cartoes.filter((c) => String(c['Cartão'] || '').startsWith(fc.cartao + '|'))
       .sort((a, b) => String(a['Cartão']).localeCompare(String(b['Cartão'])))
       .map((c) => { const [a, mm] = String(c['Cartão']).split('|')[1].split('-').map(Number);
-        return '<div class="item"><span class="cresce">' + MESES[mm - 1] + '/' + a + '</span><span class="cinza">compras a partir do dia ' + esc(c.Fechamento) + ' vão pra próxima fatura</span></div>'; }).join('');
+        return '<div class="item"><span class="cresce col"><span>' + MESES[mm - 1] + '/' + a + '</span><span class="cinza pp">compras a partir do dia ' + esc(c.Fechamento) + ' vão pra próxima fatura</span></span></div>'; }).join('');
     const fechamento = '<p class="dica">Cada mês o banco pode fechar num dia diferente. Olhe na fatura e informe o primeiro dia em que a compra já cai na próxima fatura: se a compra do dia 15 já vai pra próxima, coloque 15. Sem definir, vale o padrão do cartão.</p>'
       + '<div class="chips">' + cartoesBase().map((c) => '<button class="chip ' + (c['Cartão'] === fc.cartao ? 'on' : '') + '" data-a="fcCartao" data-v="' + esc(c['Cartão']) + '">' + esc(c['Cartão']) + '</button>').join('') + '</div>'
       + '<div class="mini-form"><label class="campo"><span class="cinza">Mês</span><input type="month" data-c="fc.mes" value="' + esc(fc.mes) + '"></label>'
       + '<label class="campo"><span class="cinza">Compras a partir do dia</span><input inputmode="numeric" data-c="fc.dia" value="' + esc(fc.dia) + '" placeholder="' + fcPadrao + '"></label>'
-      + '<p class="dica">' + (fcAno && fcAno !== pl.ano
+      + '<p class="dica">' + (fcAno && fcAno !== pl.ano && !(fcAno === pl.ano - 1 && fcMes === 12)
           ? 'Esse mês é da planilha de ' + fcAno + '. Troque o ano em Planilha e conta para definir o fechamento dele.'
           : fcDefinido
             ? 'Em ' + MESES[fcMes - 1] + '/' + fcAno + ', compras do ' + esc(fc.cartao) + ' a partir do dia ' + fcDefinido + ' vão pra próxima fatura.'
@@ -1168,7 +1169,9 @@
       if (!fc.cartao || !fc.mes) { avisar('Escolha o cartão e o mês.'); return; }
       if (!Number.isInteger(dia) || dia < 1 || dia > 31) { avisar('O dia precisa ser de 1 a 31.'); return; }
       const [ano, mes] = fc.mes.split('-').map(Number);
-      if (ano !== Dados.planilha().ano) { avisar('Esse mês é da planilha de ' + ano + '. Troque o ano em Planilha e conta para definir o fechamento dele.'); return; }
+      // Dezembro do ano anterior também pode ser definido aqui: é ele que monta o início do
+      // período da fatura de janeiro nesta planilha (a cópia automática em ligarAnos faz o mesmo).
+      if (ano !== Dados.planilha().ano && !(ano === Dados.planilha().ano - 1 && mes === 12)) { avisar('Esse mês é da planilha de ' + ano + '. Troque o ano em Planilha e conta para definir o fechamento dele.'); return; }
       const chave = fc.cartao + '|' + fc.mes;
       const existente = st.m.cartoes.find((c) => c['Cartão'] === chave);
       const { fePadrao, ve } = regraCartao(fc.cartao);
