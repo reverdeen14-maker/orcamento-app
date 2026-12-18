@@ -55,7 +55,7 @@
       st.erro = ''; st.atualizadoEm = new Date();
       const aviso = Dados.pegarAvisoMigracao();
       if (aviso) setTimeout(() => avisar(aviso), 2600); // depois da abertura animada
-      ligarAnos(!!silencioso);
+      ligarAnos(true); // abertura, botão atualizar e pós-gravação: sempre confere a ligação entre anos
     } catch (e) {
       st.erro = e.message || String(e);
       if (!st.m) st.m = Dados.ultimoSalvo();

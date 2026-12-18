@@ -481,21 +481,38 @@ const Dados = (() => {
   // ---------- ligação entre os anos (ex.: 2026 → 2027) ----------
   // 1) O saldo inicial do ano novo (Config!C6) = "Fluxo de Caixa Líquido" de dezembro do ano anterior (Orçamento!P27).
   // 2) Compra no cartão lançada no ano anterior com parcela no ano novo é copiada para o Cartão do ano novo
-  //    (mesma Data + Descrição + Cartão = já copiada). Só acrescenta; nunca apaga nem altera nada no ano novo.
+  //    (anti-duplicado por contagem, ver abaixo). Só acrescenta; nunca apaga nem altera nada no ano novo.
   // 3) Fechamento editável de dezembro do ano anterior (linha "Cartão|AAAA-12" da tbCartoes) é copiado
   //    para a planilha nova, se ainda não existir lá: é ele que monta o início do período da fatura
   //    de janeiro (ex.: corte 15 em dez/2026 → fatura de jan/2027 começa em 15/12, não no padrão).
-  // Roda até o fim de fevereiro do ano novo, no máximo a cada 20 minutos (ou logo depois de uma gravação).
+  // Roda até o fim de fevereiro do ano novo, a cada abertura/atualização e logo
+  // depois de uma gravação. Sem espera longa: um lançamento pulado (ex.: por uma
+  // versão antiga da conferência) precisa atravessar na próxima abertura, não
+  // 20 minutos depois. Só há uma trava curta anti-repetição e contra rodar
+  // duas ligações ao mesmo tempo (ver ligarAnos abaixo).
   const idsArq = {};
   async function idDe(p) {
     if (!idsArq[p.ano]) idsArq[p.ano] = (await api('GET', '/me/drive/root:/' + encodeURIComponent(p.caminho) + '?$select=id', undefined, 0, true)).id;
     return '/me/drive/items/' + idsArq[p.ano] + '/workbook';
   }
+  let ligacaoRodando = null, ligacaoRepetir = false;
   async function ligarAnos(forcar) {
     if (modo !== 'onedrive') return null;
+    if (ligacaoRodando) { if (forcar) ligacaoRepetir = true; return ligacaoRodando; }
     const ult = Number(localStorage.getItem('ligacaoEm') || 0);
-    if (!forcar && Date.now() - ult < 20 * 60e3) return null;
-    localStorage.setItem('ligacaoEm', String(Date.now()));
+    if (!forcar && Date.now() - ult < 60e3) return null;
+    ligacaoRodando = (async () => {
+      let r = null;
+      do {
+        ligacaoRepetir = false;
+        localStorage.setItem('ligacaoEm', String(Date.now()));
+        r = await ligarAnosInterno();
+      } while (ligacaoRepetir);
+      return r;
+    })().finally(() => { ligacaoRodando = null; });
+    return ligacaoRodando;
+  }
+  async function ligarAnosInterno() {
     const hoje = new Date(), ps = cfg.planilhas.slice().sort((a, b) => a.ano - b.ano);
     const res = { saldo: null, compras: 0, fechamentos: 0, ano: null, mudouAberta: false };
     for (let k = 0; k + 1 < ps.length; k++) {
