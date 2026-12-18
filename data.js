@@ -118,6 +118,7 @@ const Dados = (() => {
       } catch (e) { conta = cliente.getAllAccounts()[0] || null; }
     }
     modo = conta ? 'onedrive' : 'login';
+    if (!conta) setTimeout(retomarCodigo, 600);
     return { modo, conta: conta ? (conta.name || conta.username) : null };
   }
   // Um login que não terminou deixa a marca "login em andamento" no MSAL;
@@ -163,65 +164,144 @@ const Dados = (() => {
   }
   const fecharTelaCodigo = () => { const el = document.getElementById('ms-codigo'); if (el) el.remove(); };
 
-  async function entrarComCodigo() {
-    telaCodigo('<p>Pedindo um código para a Microsoft…</p>');
-    let dc;
+  // O código vale expires_in segundos (900 = 15 min na Microsoft). Ele fica
+  // guardado no aparelho: trocar de app, o iOS suspender o PWA ou até fechar
+  // e reabrir não perde o código nem o polling — ao voltar, retoma de onde
+  // estava. Erro passageiro de rede não encerra nada; só expiração de
+  // verdade (expired_token) ou o fim do prazo mostram "expirou".
+  let codigoAtivo = false;
+  async function entrarComCodigo(dcGuardado) {
+    if (codigoAtivo) return;
+    codigoAtivo = true;
     try {
-      // O endpoint /devicecode da Microsoft não manda CORS (o /token manda),
-      // então o pedido do código passa pelo servidor de lembretes, que só
-      // repassa client_id+escopos e devolve a resposta com CORS.
-      const r = await fetch(cfg.lembretes.replace(/\/$/, '') + '/devicecode', { method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_id: cfg.clientId, scope: ESCOPOS_LOGIN }) });
-      dc = await r.json().catch(() => ({}));
-      if (!r.ok || !dc.device_code) throw new Error(dc.error_description || dc.error || ('devicecode ' + r.status));
-    } catch (e) {
-      telaCodigo('<h3>Não deu para pedir o código</h3><p style="font-size:14px">' +
-        String(e.message || e).slice(0, 220) + '</p>' +
-        '<p style="font-size:14px">Se aparecer AADSTS70002, falta ligar ' +
-        '“Permitir fluxos de cliente público” no registro do app na Microsoft. ' +
-        'Se for “Load failed”, o servidor de lembretes ainda não tem a rota /devicecode.</p>' +
-        '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff">Fechar</button>');
-      document.getElementById('ms-codigo-fechar').onclick = fecharTelaCodigo;
-      return;
-    }
-    telaCodigo('<h3>Entrar na conta Microsoft</h3>' +
-      '<p style="font-size:14px">Abra <b>microsoft.com/devicelogin</b> no Safari (ou em outro aparelho), ' +
-      'digite este código e entre na sua conta:</p>' +
-      '<p style="font-size:30px;font-weight:700;letter-spacing:3px;margin:14px 0">' + dc.user_code + '</p>' +
-      '<p style="font-size:13px;color:#555">Deixe esta tela aberta. Assim que você confirmar lá, o app entra sozinho.</p>' +
-      '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#eee">Cancelar</button>');
-    document.getElementById('ms-codigo-fechar').onclick = () => { dc.cancelado = true; fecharTelaCodigo(); };
-    let espera = Math.max(5, Number(dc.interval || 5)) * 1000;
-    const fim = Date.now() + Number(dc.expires_in || 900) * 1000;
-    while (!dc.cancelado && Date.now() < fim) {
-      await new Promise((ok) => setTimeout(ok, espera));
-      if (dc.cancelado) return;
-      try {
-        const tk = guardarTokens(await pedirToken({ client_id: cfg.clientId,
-          grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: dc.device_code }), null);
-        conta = { name: tk.nome, username: tk.usuario };
-        localStorage.removeItem('msLoginErro');
-        fecharTelaCodigo();
-        location.reload();
-        return;
-      } catch (e) {
-        const m = String(e.message || e);
-        if (/slow_down/.test(m)) espera += 5000;
-        else if (!/authorization_pending/.test(m)) {
-          telaCodigo('<h3>O login não completou</h3><p style="font-size:14px">' + m.slice(0, 220) + '</p>' +
-            '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff">Fechar</button>');
+      let dc = dcGuardado || null;
+      if (!dc) {
+        telaCodigo('<p>Pedindo um código para a Microsoft…</p>');
+        try {
+          // O endpoint /devicecode da Microsoft não manda CORS (o /token manda),
+          // então o pedido do código passa pelo servidor de lembretes, que só
+          // repassa client_id+escopos e devolve a resposta com CORS.
+          const r = await fetch(cfg.lembretes.replace(/\/$/, '') + '/devicecode', { method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ client_id: cfg.clientId, scope: ESCOPOS_LOGIN }) });
+          dc = await r.json().catch(() => ({}));
+          if (!r.ok || !dc.device_code) throw new Error(dc.error_description || dc.error || ('devicecode ' + r.status));
+        } catch (e) {
+          telaCodigo('<h3>Não deu para pedir o código</h3><p style="font-size:14px">' +
+            String(e.message || e).slice(0, 220) + '</p>' +
+            '<button id="ms-codigo-novo" style="padding:10px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff;margin-right:8px">Tentar de novo</button>' +
+            '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#eee">Fechar</button>');
+          document.getElementById('ms-codigo-novo').onclick = () => { codigoAtivo = false; entrarComCodigo(); };
           document.getElementById('ms-codigo-fechar').onclick = fecharTelaCodigo;
           return;
         }
+        dc.fim = Date.now() + Number(dc.expires_in || 900) * 1000;
+        try { localStorage.setItem('msCodigoPendente', JSON.stringify(
+          { device_code: dc.device_code, user_code: dc.user_code, fim: dc.fim, interval: dc.interval })); } catch (e) { /* segue sem guardar */ }
       }
-    }
-    if (!dc.cancelado) {
-      telaCodigo('<h3>O código expirou</h3><p style="font-size:14px">Toque em “Entrar de novo na conta” para pedir outro.</p>' +
-        '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff">Fechar</button>');
-      document.getElementById('ms-codigo-fechar').onclick = fecharTelaCodigo;
-    }
+      const fim = dc.fim;
+      const mmss = () => { const s = Math.max(0, Math.round((fim - Date.now()) / 1000));
+        return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+      const desenhar = () => {
+        telaCodigo('<h3>Entrar na conta Microsoft</h3>' +
+          '<p style="font-size:14px">Toque em <b>Copiar código</b>, abra <b>microsoft.com/devicelogin</b> ' +
+          'no Safari, cole o código e entre na sua conta:</p>' +
+          '<p style="font-size:32px;font-weight:700;letter-spacing:3px;margin:14px 0">' + dc.user_code + '</p>' +
+          '<p style="font-size:13px;color:#555">O código vale por <b id="ms-codigo-tempo">' + mmss() + '</b>. ' +
+          'Pode trocar de app sem pressa: ao voltar aqui, o app continua esperando e entra sozinho.</p>' +
+          '<button id="ms-codigo-copiar" style="padding:12px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff;margin:4px">Copiar código</button>' +
+          '<a href="https://microsoft.com/devicelogin" target="_blank" rel="noopener" ' +
+          'style="display:inline-block;padding:12px 18px;border-radius:10px;background:#eee;color:#111;text-decoration:none;margin:4px">Abrir microsoft.com/devicelogin</a>' +
+          '<br><button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:transparent;color:#555;margin-top:6px">Cancelar</button>');
+        document.getElementById('ms-codigo-fechar').onclick = () => {
+          dc.cancelado = true; localStorage.removeItem('msCodigoPendente'); fecharTelaCodigo(); };
+        document.getElementById('ms-codigo-copiar').onclick = async (ev) => {
+          const b = ev.currentTarget;
+          try { await navigator.clipboard.writeText(dc.user_code); b.textContent = 'Copiado ✓'; }
+          catch (e) {
+            const ta = document.createElement('textarea');
+            ta.value = dc.user_code; ta.style.cssText = 'position:fixed;opacity:0';
+            document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); b.textContent = 'Copiado ✓'; }
+            catch (e2) { b.textContent = 'Segure o código para copiar'; }
+            ta.remove();
+          }
+          setTimeout(() => { if (b.isConnected) b.textContent = 'Copiar código'; }, 2500);
+        };
+      };
+      desenhar();
+      // Contagem regressiva honesta + recoloca a tela se algo a removeu.
+      const relogio = setInterval(() => {
+        if (dc.cancelado) { clearInterval(relogio); return; }
+        const t = document.getElementById('ms-codigo-tempo');
+        if (!t) { if (Date.now() < fim) desenhar(); return; }
+        t.textContent = mmss();
+      }, 1000);
+      let espera = Math.max(5, Number(dc.interval || 5)) * 1000;
+      const dormir = (ms) => new Promise((ok) => {
+        const t = setTimeout(ok, ms);
+        const acordar = () => { if (!document.hidden) { clearTimeout(t); ok(); } };
+        document.addEventListener('visibilitychange', acordar, { once: true });
+        window.addEventListener('focus', acordar, { once: true });
+        setTimeout(() => { document.removeEventListener('visibilitychange', acordar);
+          window.removeEventListener('focus', acordar); }, ms + 1000);
+      });
+      while (!dc.cancelado && Date.now() < fim) {
+        await dormir(espera);
+        if (dc.cancelado) { clearInterval(relogio); return; }
+        if (Date.now() >= fim) break;
+        try {
+          const tk = guardarTokens(await pedirToken({ client_id: cfg.clientId,
+            grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: dc.device_code }), null);
+          conta = { name: tk.nome, username: tk.usuario };
+          localStorage.removeItem('msLoginErro');
+          localStorage.removeItem('msCodigoPendente');
+          clearInterval(relogio);
+          fecharTelaCodigo();
+          location.reload();
+          return;
+        } catch (e) {
+          const m = String(e.message || e);
+          if (/slow_down/.test(m)) espera += 5000;
+          else if (/expired_token/.test(m)) break; // expirou de verdade na Microsoft
+          else if (/authorization_declined|access_denied/.test(m)) {
+            clearInterval(relogio);
+            localStorage.removeItem('msCodigoPendente');
+            telaCodigo('<h3>Login cancelado lá na Microsoft</h3>' +
+              '<p style="font-size:14px">Se foi sem querer, peça um código novo.</p>' +
+              '<button id="ms-codigo-novo" style="padding:10px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff;margin-right:8px">Gerar novo código</button>' +
+              '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#eee">Fechar</button>');
+            document.getElementById('ms-codigo-novo').onclick = () => { codigoAtivo = false; entrarComCodigo(); };
+            document.getElementById('ms-codigo-fechar').onclick = fecharTelaCodigo;
+            return;
+          }
+          // authorization_pending e qualquer erro passageiro (rede, "Load
+          // failed" ao trocar de app etc.): continua esperando até o prazo.
+        }
+      }
+      clearInterval(relogio);
+      if (!dc.cancelado) {
+        localStorage.removeItem('msCodigoPendente');
+        telaCodigo('<h3>O código expirou</h3><p style="font-size:14px">Sem problema: gere outro, ele vale 15 minutos.</p>' +
+          '<button id="ms-codigo-novo" style="padding:12px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff;margin-right:8px">Gerar novo código</button>' +
+          '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#eee">Fechar</button>');
+        document.getElementById('ms-codigo-novo').onclick = () => { codigoAtivo = false; entrarComCodigo(); };
+        document.getElementById('ms-codigo-fechar').onclick = fecharTelaCodigo;
+      }
+    } finally { codigoAtivo = false; }
   }
+  // Ao abrir/voltar ao app com um código ainda válido guardado, retoma a
+  // espera em vez de perder o login (o iOS suspende o PWA em segundo plano).
+  function retomarCodigo() {
+    if (!standalone() || codigoAtivo || tokensGuardados()) return;
+    let dc = null;
+    try { dc = JSON.parse(localStorage.getItem('msCodigoPendente') || 'null'); } catch (e) { /* ignora */ }
+    if (!dc || !dc.device_code) return;
+    if (Date.now() >= dc.fim) { localStorage.removeItem('msCodigoPendente'); return; }
+    entrarComCodigo(dc);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) retomarCodigo(); });
+  window.addEventListener('focus', retomarCodigo);
 
   async function entrar() {
     destravarLogin();
