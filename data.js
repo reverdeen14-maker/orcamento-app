@@ -167,16 +167,20 @@ const Dados = (() => {
     telaCodigo('<p>Pedindo um código para a Microsoft…</p>');
     let dc;
     try {
-      const r = await fetch(AUTH + '/devicecode', { method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: cfg.clientId, scope: ESCOPOS_LOGIN }).toString() });
+      // O endpoint /devicecode da Microsoft não manda CORS (o /token manda),
+      // então o pedido do código passa pelo servidor de lembretes, que só
+      // repassa client_id+escopos e devolve a resposta com CORS.
+      const r = await fetch(cfg.lembretes.replace(/\/$/, '') + '/devicecode', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: cfg.clientId, scope: ESCOPOS_LOGIN }) });
       dc = await r.json().catch(() => ({}));
       if (!r.ok || !dc.device_code) throw new Error(dc.error_description || dc.error || ('devicecode ' + r.status));
     } catch (e) {
       telaCodigo('<h3>Não deu para pedir o código</h3><p style="font-size:14px">' +
         String(e.message || e).slice(0, 220) + '</p>' +
         '<p style="font-size:14px">Se aparecer AADSTS70002, falta ligar ' +
-        '“Permitir fluxos de cliente público” no registro do app na Microsoft.</p>' +
+        '“Permitir fluxos de cliente público” no registro do app na Microsoft. ' +
+        'Se for “Load failed”, o servidor de lembretes ainda não tem a rota /devicecode.</p>' +
         '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff">Fechar</button>');
       document.getElementById('ms-codigo-fechar').onclick = fecharTelaCodigo;
       return;
