@@ -34,10 +34,17 @@ const Dados = (() => {
       } catch (e) { /* sem internet: mantém a demonstração, que pode estar em cache */ }
     }
     if (!cfg.clientId || !window.msal || preferirDemo) { modo = 'demo'; return { modo, conta: null }; }
+    // Dentro do iframe oculto da renovação silenciosa, o app não pode rodar:
+    // quem lê a resposta da Microsoft é a janela principal. Rodar aqui dentro
+    // fazia a renovação travar no Safari (monitor_window_timeout).
+    if (window.self !== window.top) { modo = 'login'; return { modo, conta: null }; }
     cliente = new window.msal.PublicClientApplication({
       auth: { clientId: cfg.clientId, authority: 'https://login.microsoftonline.com/consumers',
-        redirectUri: location.origin + location.pathname },
-      cache: { cacheLocation: 'localStorage' }
+        redirectUri: location.origin + location.pathname, navigateToLoginRequestUrl: false },
+      // storeAuthStateInCookie: no Safari/iPhone o estado do login se perde no
+      // armazenamento comum durante o vai-e-volta para a Microsoft.
+      cache: { cacheLocation: 'localStorage', storeAuthStateInCookie: true },
+      system: { iframeHashTimeout: 10000, loadFrameTimeout: 10000 }
     });
     const r = await cliente.handleRedirectPromise();
     conta = (r && r.account) || cliente.getAllAccounts()[0] || null;
@@ -53,7 +60,9 @@ const Dados = (() => {
   }
   async function entrar() {
     destravarLogin();
-    try { await cliente.loginRedirect({ scopes: cfg.escopos }); }
+    localStorage.removeItem('loginAutoEm');
+    try { await cliente.loginRedirect({ scopes: cfg.escopos, prompt: 'select_account',
+      loginHint: conta ? conta.username : undefined }); }
     catch (e) { alert('Não consegui abrir o login da Microsoft: ' + (e.errorCode || e.message || e) + '. Feche o app e abra de novo.'); }
   }
   const sair = () => cliente.logoutRedirect({ account: conta });
@@ -69,7 +78,7 @@ const Dados = (() => {
       if (Date.now() - ultimo > 36e5) {
         localStorage.setItem('loginAutoEm', String(Date.now()));
         destravarLogin();
-        try { await cliente.acquireTokenRedirect({ scopes: cfg.escopos }); } catch (e2) { /* cai no aviso abaixo */ }
+        try { await cliente.acquireTokenRedirect({ scopes: cfg.escopos, account: conta }); } catch (e2) { /* cai no aviso abaixo */ }
       }
       throw new Error('login_required (' + cod + ')');
     }
