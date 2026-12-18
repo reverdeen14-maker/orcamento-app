@@ -516,11 +516,45 @@ const Dados = (() => {
       const ca = ta.values[0], cn = tn.values[0];
       const ia = (h) => ca.indexOf(h), inn = (h) => cn.indexOf(h);
       if ([ia('Data'), ia('Descrição'), ia('Cartão'), ia('IdxFim'), inn('Data'), inn('Descrição'), inn('Cartão')].some((x) => x < 0)) continue;
-      const chave = (l, i) => Math.round(Number(l[i('Data')]) || 0) + '|' + String(l[i('Descrição')] || '').trim().toLowerCase() + '|' + String(l[i('Cartão')] || '').trim().toLowerCase();
-      const ja = new Set(tn.values.slice(1).map((l) => chave(l, inn)));
+      // Anti-duplicado por contagem: a chave detalhada (valor/categoria/parcelas)
+      // distingue lançamentos divididos com mesma data+descrição+cartão (ex.:
+      // Americanas 85,00/64,96/10,00), mas a cópia só acontece se a planilha nova
+      // tiver MENOS ocorrências da chave básica do que a antiga — assim, se um
+      // campo foi ajustado só na nova (valor, categoria, ajuste de fatura), a
+      // compra não é recopiada. Ajuste/envelope/índices ficam fora da chave.
+      const txt = (l, i, h) => String(l[i(h)] ?? '').trim().toLowerCase();
+      const num = (l, i, h) => { const v = Number(l[i(h)]); return Number.isFinite(v) ? Math.round(v * 100) : ''; };
+      const chaveBase = (l, i) => Math.round(Number(l[i('Data')]) || 0) + '|' + txt(l, i, 'Descrição') + '|' + txt(l, i, 'Cartão');
+      const chave = (l, i) => chaveBase(l, i) + '|' + num(l, i, 'Valor parcela') + '|' + txt(l, i, 'Categoria') + '|' + num(l, i, 'Parcelas');
       const limite = nov.ano * 12 + 1;
-      const faltam = ta.values.slice(1).filter((l) => typeof l[ia('Data')] === 'number' && String(l[ia('Descrição')] || '').trim()
-        && Number(l[ia('IdxFim')]) >= limite && !ja.has(chave(l, ia)));
+      const candidatas = ta.values.slice(1).filter((l) => typeof l[ia('Data')] === 'number' && String(l[ia('Descrição')] || '').trim()
+        && Number(l[ia('IdxFim')]) >= limite);
+      const jaDetalhe = new Map(), jaBase = new Map();
+      tn.values.slice(1).forEach((l) => {
+        jaDetalhe.set(chave(l, inn), (jaDetalhe.get(chave(l, inn)) || 0) + 1);
+        jaBase.set(chaveBase(l, inn), (jaBase.get(chaveBase(l, inn)) || 0) + 1);
+      });
+      // 1ª passada: casa cópias idênticas pela chave detalhada.
+      const restantes = candidatas.filter((l) => {
+        const cd = chave(l, ia);
+        if ((jaDetalhe.get(cd) || 0) > 0) {
+          jaDetalhe.set(cd, jaDetalhe.get(cd) - 1);
+          jaBase.set(chaveBase(l, ia), jaBase.get(chaveBase(l, ia)) - 1);
+          return false;
+        }
+        return true;
+      });
+      // 2ª passada: cópias restantes na nova (mesma chave básica, campo ajustado)
+      // contam como já copiadas; só atravessa o excedente de ocorrências.
+      const excedente = new Map();
+      restantes.forEach((l) => excedente.set(chaveBase(l, ia), (excedente.get(chaveBase(l, ia)) || 0) + 1));
+      excedente.forEach((qtd, cb) => excedente.set(cb, Math.max(0, qtd - (jaBase.get(cb) || 0))));
+      const faltam = restantes.filter((l) => {
+        const cb = chaveBase(l, ia);
+        if ((excedente.get(cb) || 0) <= 0) return false;
+        excedente.set(cb, excedente.get(cb) - 1);
+        return true;
+      });
       if (faltam.length) {
         // colunas calculadas do ano novo vão vazias (o Excel preenche)
         const m = /!\$?([A-Z]+)\$?(\d+)/.exec(tn.address), lin = Number(m[2]) + 1, c0 = colNum(m[1]);
