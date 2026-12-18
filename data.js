@@ -17,6 +17,65 @@ const Dados = (() => {
   const deSerie = (n) => { const d = new Date(BASE + n * 864e5); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
 
   // ---------- login Microsoft ----------
+  // Login interativo próprio (OAuth 2.0 + PKCE), sem passar pelo loginRedirect
+  // do MSAL: no Safari do iPhone ele caía numa página preta "data:" e a
+  // renovação silenciosa do MSAL (iframe oculto) trava com
+  // monitor_window_timeout. Aqui o botão navega direto para a Microsoft com
+  // location.assign e a renovação é um fetch com refresh token (sem iframe).
+  // O MSAL continua só como reserva para sessões antigas já guardadas.
+  const AUTH = 'https://login.microsoftonline.com/consumers/oauth2/v2.0';
+  const ESCOPOS_LOGIN = ['openid', 'profile', 'offline_access'].concat(cfg.escopos || []).join(' ');
+  const redirectUri = () => location.origin + location.pathname;
+  let pkcePronto = null; // {verifier, challenge, state} pré-calculado p/ o clique navegar na hora
+
+  const b64url = (buf) => btoa(String.fromCharCode.apply(null, new Uint8Array(buf)))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const aleatorio = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)).buffer);
+
+  async function prepararPkce() {
+    const verifier = aleatorio(48);
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    pkcePronto = { verifier, challenge: b64url(digest), state: aleatorio(24) };
+    return pkcePronto;
+  }
+
+  const tokensGuardados = () => {
+    try { return JSON.parse(localStorage.getItem('msTokens') || 'null'); } catch (e) { return null; }
+  };
+  function guardarTokens(r, anterior) {
+    let nome = anterior && anterior.nome, usuario = anterior && anterior.usuario;
+    if (r.id_token) {
+      try {
+        const c = JSON.parse(atob(r.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        nome = c.name || nome; usuario = c.preferred_username || c.email || usuario;
+      } catch (e) { /* sem nome, segue */ }
+    }
+    const tk = { access: r.access_token, refresh: r.refresh_token || (anterior && anterior.refresh),
+      exp: Date.now() + (Number(r.expires_in || 3600) - 60) * 1000, nome, usuario };
+    localStorage.setItem('msTokens', JSON.stringify(tk));
+    return tk;
+  }
+  async function pedirToken(corpo) {
+    const r = await fetch(AUTH + '/token', { method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(corpo).toString() });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || ('token ' + r.status));
+    return j;
+  }
+  // Retorno do login próprio: troca o código por tokens. true se era o nosso retorno.
+  async function tratarRetornoProprio() {
+    const q = new URLSearchParams(location.search);
+    const pendente = (() => { try { return JSON.parse(localStorage.getItem('msLoginPendente') || 'null'); } catch (e) { return null; } })();
+    if (!q.get('code') || !pendente || q.get('state') !== pendente.state) return false;
+    localStorage.removeItem('msLoginPendente');
+    const tk = guardarTokens(await pedirToken({ client_id: cfg.clientId, grant_type: 'authorization_code',
+      code: q.get('code'), redirect_uri: redirectUri(), code_verifier: pendente.verifier, scope: ESCOPOS_LOGIN }), null);
+    history.replaceState(null, '', location.pathname);
+    conta = { name: tk.nome, username: tk.usuario };
+    return true;
+  }
+
   async function iniciar() {
     // Retorno do login da Microsoft tem prioridade sobre a demonstração:
     // se a URL traz um código (ou erro) de autorização, o login precisa ser
@@ -33,26 +92,36 @@ const Dados = (() => {
         if (!r.ok) { localStorage.removeItem('modoDemo'); preferirDemo = false; }
       } catch (e) { /* sem internet: mantém a demonstração, que pode estar em cache */ }
     }
-    if (!cfg.clientId || !window.msal || preferirDemo) { modo = 'demo'; return { modo, conta: null }; }
+    if (!cfg.clientId || preferirDemo) { modo = 'demo'; return { modo, conta: null }; }
     // Dentro do iframe oculto da renovação silenciosa, o app não pode rodar:
-    // quem lê a resposta da Microsoft é a janela principal. Rodar aqui dentro
-    // fazia a renovação travar no Safari (monitor_window_timeout).
+    // quem lê a resposta da Microsoft é a janela principal.
     if (window.self !== window.top) { modo = 'login'; return { modo, conta: null }; }
-    cliente = new window.msal.PublicClientApplication({
-      auth: { clientId: cfg.clientId, authority: 'https://login.microsoftonline.com/consumers',
-        redirectUri: location.origin + location.pathname, navigateToLoginRequestUrl: false },
-      // storeAuthStateInCookie: no Safari/iPhone o estado do login se perde no
-      // armazenamento comum durante o vai-e-volta para a Microsoft.
-      cache: { cacheLocation: 'localStorage', storeAuthStateInCookie: true },
-      system: { iframeHashTimeout: 10000, loadFrameTimeout: 10000 }
-    });
-    const r = await cliente.handleRedirectPromise();
-    conta = (r && r.account) || cliente.getAllAccounts()[0] || null;
+    prepararPkce().catch(() => {});
+    let entrou = false;
+    try { entrou = await tratarRetornoProprio(); localStorage.removeItem('msLoginErro'); }
+    catch (e) { localStorage.setItem('msLoginErro', String(e.message || e).slice(0, 120)); }
+    if (!entrou) {
+      const tk = tokensGuardados();
+      if (tk && (tk.access || tk.refresh)) conta = { name: tk.nome, username: tk.usuario };
+    }
+    if (!conta && window.msal) {
+      // Reserva: sessão antiga guardada pelo MSAL (ex.: navegador do computador).
+      cliente = new window.msal.PublicClientApplication({
+        auth: { clientId: cfg.clientId, authority: 'https://login.microsoftonline.com/consumers',
+          redirectUri: redirectUri(), navigateToLoginRequestUrl: false },
+        cache: { cacheLocation: 'localStorage', storeAuthStateInCookie: true },
+        system: { iframeHashTimeout: 10000, loadFrameTimeout: 10000 }
+      });
+      try {
+        const r = await cliente.handleRedirectPromise();
+        conta = (r && r.account) || cliente.getAllAccounts()[0] || null;
+      } catch (e) { conta = cliente.getAllAccounts()[0] || null; }
+    }
     modo = conta ? 'onedrive' : 'login';
     return { modo, conta: conta ? (conta.name || conta.username) : null };
   }
-  // Um login que não terminou (ex.: travou no GitHub dentro do iPhone) deixa a marca "login em andamento"
-  // e a Microsoft recusa começar outro. Apaga essa marca antes de entrar.
+  // Um login que não terminou deixa a marca "login em andamento" no MSAL;
+  // apaga antes de entrar para não travar uma sessão antiga.
   function destravarLogin() {
     [sessionStorage, localStorage].forEach((s) => {
       try { Object.keys(s).filter((k) => /interaction[._-]?status/i.test(k)).forEach((k) => s.removeItem(k)); } catch (e) { /* sem acesso */ }
@@ -61,27 +130,44 @@ const Dados = (() => {
   async function entrar() {
     destravarLogin();
     localStorage.removeItem('loginAutoEm');
-    try { await cliente.loginRedirect({ scopes: cfg.escopos, prompt: 'select_account',
-      loginHint: conta ? conta.username : undefined }); }
-    catch (e) { alert('Não consegui abrir o login da Microsoft: ' + (e.errorCode || e.message || e) + '. Feche o app e abra de novo.'); }
-  }
-  const sair = () => cliente.logoutRedirect({ account: conta });
-
-  // Login renovado sem tela; se a Microsoft exigir tela, vai sozinho para o login no máximo 1 vez por hora
-  // (senão um login que trava viraria um ciclo). Nos outros casos avisa "entre de novo na conta".
-  async function token() {
     try {
-      return (await cliente.acquireTokenSilent({ scopes: cfg.escopos, account: conta })).accessToken;
-    } catch (e) {
-      const cod = e.errorCode || e.name || 'erro';
-      const ultimo = Number(localStorage.getItem('loginAutoEm') || 0);
-      if (Date.now() - ultimo > 36e5) {
-        localStorage.setItem('loginAutoEm', String(Date.now()));
-        destravarLogin();
-        try { await cliente.acquireTokenRedirect({ scopes: cfg.escopos, account: conta }); } catch (e2) { /* cai no aviso abaixo */ }
-      }
-      throw new Error('login_required (' + cod + ')');
+      const pk = pkcePronto || await prepararPkce();
+      localStorage.setItem('msLoginPendente', JSON.stringify({ verifier: pk.verifier, state: pk.state }));
+      const q = new URLSearchParams({ client_id: cfg.clientId, response_type: 'code',
+        redirect_uri: redirectUri(), response_mode: 'query', scope: ESCOPOS_LOGIN,
+        state: pk.state, code_challenge: pk.challenge, code_challenge_method: 'S256',
+        prompt: 'select_account' });
+      if (conta && conta.username) q.set('login_hint', conta.username);
+      location.assign(AUTH + '/authorize?' + q.toString());
+    } catch (e) { alert('Não consegui abrir o login da Microsoft: ' + (e.message || e) + '. Feche o app e abra de novo.'); }
+  }
+  const sair = () => {
+    localStorage.removeItem('msTokens');
+    if (cliente && conta && conta.homeAccountId) return cliente.logoutRedirect({ account: conta });
+    conta = null; modo = 'login'; location.reload();
+  };
+
+  // Token válido: primeiro os tokens próprios (renova com refresh token, sem
+  // iframe); sem eles, tenta a sessão antiga do MSAL. Se nada der, avisa
+  // "entre de novo na conta" — nunca redireciona sozinho (era o que travava).
+  async function token() {
+    const tk = tokensGuardados();
+    if (tk && tk.access && tk.exp > Date.now()) return tk.access;
+    if (tk && tk.refresh) {
+      try {
+        return guardarTokens(await pedirToken({ client_id: cfg.clientId, grant_type: 'refresh_token',
+          refresh_token: tk.refresh, scope: ESCOPOS_LOGIN }), tk).access;
+      } catch (e) { throw new Error('login_required (refresh_failed)'); }
     }
+    if (cliente && conta) {
+      try {
+        return (await cliente.acquireTokenSilent({ scopes: cfg.escopos, account: conta })).accessToken;
+      } catch (e) {
+        throw new Error('login_required (' + (e.errorCode || e.name || 'erro') + ')');
+      }
+    }
+    const erroTroca = localStorage.getItem('msLoginErro');
+    throw new Error('login_required (' + (erroTroca ? 'troca_codigo: ' + erroTroca : 'sem_sessao') + ')');
   }
 
   // semSessao: para mexer numa planilha que não é a aberta (ligação entre os anos)
