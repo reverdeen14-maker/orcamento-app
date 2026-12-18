@@ -506,7 +506,13 @@ const Dados = (() => {
       do {
         ligacaoRepetir = false;
         localStorage.setItem('ligacaoEm', String(Date.now()));
-        r = await ligarAnosInterno();
+        try {
+          r = await ligarAnosInterno();
+          localStorage.setItem('ligacaoDiag', JSON.stringify({ em: new Date().toISOString(), ok: true, diag: r && r.diag || null, compras: r && r.compras || 0, erroSaldo: r && r.erroSaldo || null }));
+        } catch (e) {
+          localStorage.setItem('ligacaoDiag', JSON.stringify({ em: new Date().toISOString(), ok: false, erro: String(e && e.message || e).slice(0, 200) }));
+          throw e;
+        }
       } while (ligacaoRepetir);
       return r;
     })().finally(() => { ligacaoRodando = null; });
@@ -520,13 +526,15 @@ const Dados = (() => {
       if (nov.ano !== ant.ano + 1 || hoje >= new Date(nov.ano, 2, 1) || hoje < new Date(ant.ano, 10, 1)) continue;
       const wa = await idDe(ant), wn = await idDe(nov);
       const g = (w, s, a) => api('GET', w + folha(s) + "/range(address='" + a + "')?$select=values", undefined, 0, true).then((r) => r.values[0][0]);
-      // 1) saldo
-      const dez = await g(wa, 'Orçamento', 'P27'), c6 = await g(wn, 'Config', 'C6');
-      if (typeof dez === 'number' && (typeof c6 !== 'number' || Math.abs(dez - c6) >= 0.005)) {
-        const v = Math.round(dez * 100) / 100;
-        await api('PATCH', wn + folha('Config') + "/range(address='C6')", { values: [[v]] }, 0, true);
-        res.saldo = { de: typeof c6 === 'number' ? c6 : 0, para: v };
-      }
+      // 1) saldo (falha aqui não pode travar a cópia das compras)
+      try {
+        const dez = await g(wa, 'Orçamento', 'P27'), c6 = await g(wn, 'Config', 'C6');
+        if (typeof dez === 'number' && (typeof c6 !== 'number' || Math.abs(dez - c6) >= 0.005)) {
+          const v = Math.round(dez * 100) / 100;
+          await api('PATCH', wn + folha('Config') + "/range(address='C6')", { values: [[v]] }, 0, true);
+          res.saldo = { de: typeof c6 === 'number' ? c6 : 0, para: v };
+        }
+      } catch (e) { res.erroSaldo = String(e && e.message || e).slice(0, 140); }
       // 2) compras do cartão com parcelas no ano novo
       const ta = await api('GET', wa + "/tables('tbCartao')/range?$select=values", undefined, 0, true);
       const tn = await api('GET', wn + "/tables('tbCartao')/range?$select=values,address", undefined, 0, true);
@@ -544,8 +552,13 @@ const Dados = (() => {
       const chaveBase = (l, i) => Math.round(Number(l[i('Data')]) || 0) + '|' + txt(l, i, 'Descrição') + '|' + txt(l, i, 'Cartão');
       const chave = (l, i) => chaveBase(l, i) + '|' + num(l, i, 'Valor parcela') + '|' + txt(l, i, 'Categoria') + '|' + num(l, i, 'Parcelas');
       const limite = nov.ano * 12 + 1;
+      // Candidata se qualquer índice aponta pro ano novo (IdxFim, IdxIni ou o
+      // ajuste da 1ª fatura): se uma fórmula da planilha antiga devolver vazio
+      // numa categoria, a compra não fica presa no ano velho.
+      const serieLimite = paraSerie(new Date(nov.ano, 0, 1));
       const candidatas = ta.values.slice(1).filter((l) => typeof l[ia('Data')] === 'number' && String(l[ia('Descrição')] || '').trim()
-        && Number(l[ia('IdxFim')]) >= limite);
+        && (Number(l[ia('IdxFim')]) >= limite || Number(l[ia('IdxIni')]) >= limite
+          || (ia('Ajuste 1ª fatura') >= 0 && Number(l[ia('Ajuste 1ª fatura')]) >= serieLimite)));
       const jaDetalhe = new Map(), jaBase = new Map();
       tn.values.slice(1).forEach((l) => {
         jaDetalhe.set(chave(l, inn), (jaDetalhe.get(chave(l, inn)) || 0) + 1);
@@ -556,7 +569,7 @@ const Dados = (() => {
         const cd = chave(l, ia);
         if ((jaDetalhe.get(cd) || 0) > 0) {
           jaDetalhe.set(cd, jaDetalhe.get(cd) - 1);
-          jaBase.set(chaveBase(l, ia), jaBase.get(chaveBase(l, ia)) - 1);
+          jaBase.set(chaveBase(l, ia), (jaBase.get(chaveBase(l, ia)) || 0) - 1);
           return false;
         }
         return true;
@@ -572,6 +585,8 @@ const Dados = (() => {
         excedente.set(cb, excedente.get(cb) - 1);
         return true;
       });
+      res.diag = { candidatas: candidatas.length, faltam: faltam.length,
+        exemplos: faltam.slice(0, 5).map((l) => String(l[ia('Descrição')]) + ' ' + l[ia('Valor parcela')]) };
       if (faltam.length) {
         // colunas calculadas do ano novo vão vazias (o Excel preenche)
         const m = /!\$?([A-Z]+)\$?(\d+)/.exec(tn.address), lin = Number(m[2]) + 1, c0 = colNum(m[1]);

@@ -75,7 +75,7 @@
       if (r.fechamentos) partes.push(r.fechamentos > 1 ? 'fechamentos de dezembro copiados' : 'fechamento de dezembro copiado');
       setTimeout(() => avisar('Planilha ' + r.ano + ' atualizada: ' + partes.join(' · ') + '.'), 2600);
       if (r.mudouAberta) recarregarSemLigar();
-    }).catch(() => { /* tenta de novo na próxima abertura */ });
+    }).catch((e) => { setTimeout(() => avisar('Ligação entre os anos falhou: ' + erroAmigavel(e && e.message || e)), 2600); });
   }
   async function recarregarSemLigar() {
     try { st.m = await Dados.carregar(); st.atualizadoEm = new Date(); desenhar(); } catch (e) { /* fica como está */ }
@@ -590,6 +590,9 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
+      + '<div class="lin"><span>Versão do app</span><b>v31</b></div>'
+      + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
+          return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()
       + '<div class="botoes">' + (Dados.modo === 'onedrive' ? '<button class="btn" data-a="atualizar">Atualizar agora</button><button class="btn sec" data-a="sair">Sair da conta</button>'
         : cfg.clientId ? '<button class="btn" data-a="entrar">Entrar com a conta Microsoft</button>' : '<p class="dica">Para ligar ao OneDrive, siga o LEIAME.md (registrar o app na Microsoft e colar o ID em config.js).</p>')
       + (cfg.clientId ? '<button class="btn sec" data-a="demo">' + (Dados.modo === 'demo' ? 'Sair da demonstração' : 'Ver demonstração') + '</button>' : '') + '</div>';
@@ -1300,5 +1303,5 @@
     await fimAbertura(t0);
   })();
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=29').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=31').catch(() => {});
 })();
