@@ -1300,5 +1300,5 @@
     await fimAbertura(t0);
   })();
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=27').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=28').catch(() => {});
 })();

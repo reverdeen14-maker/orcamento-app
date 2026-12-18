@@ -146,7 +146,7 @@ const Dados = (() => {
   // numa folha do Safari com página preta "data:" e o retorno não volta para
   // o app (armazenamento separado do Safari). Lá o login é por código de
   // dispositivo: o app mostra um código, a pessoa digita em
-  // microsoft.com/devicelogin (no Safari mesmo) e o token chega aqui por
+  // microsoft.com/link (no Safari mesmo) e o token chega aqui por
   // fetch, sem navegação nenhuma. Exige "Permitir fluxos de cliente público"
   // ligado no registro do app na Microsoft.
   function telaCodigo(html) {
@@ -197,20 +197,24 @@ const Dados = (() => {
         }
         dc.fim = Date.now() + Number(dc.expires_in || 900) * 1000;
         try { localStorage.setItem('msCodigoPendente', JSON.stringify(
-          { device_code: dc.device_code, user_code: dc.user_code, fim: dc.fim, interval: dc.interval })); } catch (e) { /* segue sem guardar */ }
+          { device_code: dc.device_code, user_code: dc.user_code, fim: dc.fim, interval: dc.interval, verification_uri: dc.verification_uri })); } catch (e) { /* segue sem guardar */ }
       }
       const fim = dc.fim;
       const mmss = () => { const s = Math.max(0, Math.round((fim - Date.now()) / 1000));
         return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+      // Conta pessoal usa microsoft.com/link; devicelogin é p/ trabalho/escola
+      // e recusa o código. Usar sempre o verification_uri que a Microsoft devolve.
+      const uriCodigo = dc.verification_uri || 'https://www.microsoft.com/link';
+      const uriTexto = uriCodigo.replace(/^https?:\/\/(www\.)?/, '');
       const desenhar = () => {
         telaCodigo('<h3>Entrar na conta Microsoft</h3>' +
-          '<p style="font-size:14px">Toque em <b>Copiar código</b>, abra <b>microsoft.com/devicelogin</b> ' +
+          '<p style="font-size:14px">Toque em <b>Copiar código</b>, abra <b>' + uriTexto + '</b> ' +
           'no Safari, cole o código e entre na sua conta:</p>' +
           '<p style="font-size:32px;font-weight:700;letter-spacing:3px;margin:14px 0">' + dc.user_code + '</p>' +
           '<p style="font-size:13px;color:#555">O código vale por <b id="ms-codigo-tempo">' + mmss() + '</b>. ' +
           'Pode trocar de app sem pressa: ao voltar aqui, o app continua esperando e entra sozinho.</p>' +
           '<button id="ms-codigo-copiar" style="padding:12px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff;margin:4px">Copiar código</button>' +
-          '<a href="https://microsoft.com/devicelogin" target="_blank" rel="noopener" ' +
+          '<a href="' + uriCodigo + '" target="_blank" rel="noopener" ' +
           'style="display:inline-block;padding:12px 18px;border-radius:10px;background:#eee;color:#111;text-decoration:none;margin:4px">Abrir microsoft.com/devicelogin</a>' +
           '<br><button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:transparent;color:#555;margin-top:6px">Cancelar</button>');
         document.getElementById('ms-codigo-fechar').onclick = () => {
