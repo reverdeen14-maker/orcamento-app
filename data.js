@@ -127,18 +127,104 @@ const Dados = (() => {
       try { Object.keys(s).filter((k) => /interaction[._-]?status/i.test(k)).forEach((k) => s.removeItem(k)); } catch (e) { /* sem acesso */ }
     });
   }
+  const standalone = () => navigator.standalone === true ||
+    (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+
+  async function urlAutorizacao() {
+    const pk = pkcePronto || await prepararPkce();
+    localStorage.setItem('msLoginPendente', JSON.stringify({ verifier: pk.verifier, state: pk.state }));
+    const q = new URLSearchParams({ client_id: cfg.clientId, response_type: 'code',
+      redirect_uri: redirectUri(), response_mode: 'query', scope: ESCOPOS_LOGIN,
+      state: pk.state, code_challenge: pk.challenge, code_challenge_method: 'S256',
+      prompt: 'select_account' });
+    if (conta && conta.username) q.set('login_hint', conta.username);
+    return AUTH + '/authorize?' + q.toString();
+  }
+
+  // No app da tela de início (standalone iOS), navegar para a Microsoft cai
+  // numa folha do Safari com página preta "data:" e o retorno não volta para
+  // o app (armazenamento separado do Safari). Lá o login é por código de
+  // dispositivo: o app mostra um código, a pessoa digita em
+  // microsoft.com/devicelogin (no Safari mesmo) e o token chega aqui por
+  // fetch, sem navegação nenhuma. Exige "Permitir fluxos de cliente público"
+  // ligado no registro do app na Microsoft.
+  function telaCodigo(html) {
+    let el = document.getElementById('ms-codigo');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'ms-codigo';
+      el.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);' +
+        'display:flex;align-items:center;justify-content:center;padding:20px';
+      document.body.appendChild(el);
+    }
+    el.innerHTML = '<div style="background:#fff;color:#111;border-radius:16px;padding:22px;' +
+      'max-width:340px;width:100%;text-align:center;font-family:-apple-system,sans-serif">' + html + '</div>';
+    return el;
+  }
+  const fecharTelaCodigo = () => { const el = document.getElementById('ms-codigo'); if (el) el.remove(); };
+
+  async function entrarComCodigo() {
+    telaCodigo('<p>Pedindo um código para a Microsoft…</p>');
+    let dc;
+    try {
+      const r = await fetch(AUTH + '/devicecode', { method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: cfg.clientId, scope: ESCOPOS_LOGIN }).toString() });
+      dc = await r.json().catch(() => ({}));
+      if (!r.ok || !dc.device_code) throw new Error(dc.error_description || dc.error || ('devicecode ' + r.status));
+    } catch (e) {
+      telaCodigo('<h3>Não deu para pedir o código</h3><p style="font-size:14px">' +
+        String(e.message || e).slice(0, 220) + '</p>' +
+        '<p style="font-size:14px">Se aparecer AADSTS70002, falta ligar ' +
+        '“Permitir fluxos de cliente público” no registro do app na Microsoft.</p>' +
+        '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff">Fechar</button>');
+      document.getElementById('ms-codigo-fechar').onclick = fecharTelaCodigo;
+      return;
+    }
+    telaCodigo('<h3>Entrar na conta Microsoft</h3>' +
+      '<p style="font-size:14px">Abra <b>microsoft.com/devicelogin</b> no Safari (ou em outro aparelho), ' +
+      'digite este código e entre na sua conta:</p>' +
+      '<p style="font-size:30px;font-weight:700;letter-spacing:3px;margin:14px 0">' + dc.user_code + '</p>' +
+      '<p style="font-size:13px;color:#555">Deixe esta tela aberta. Assim que você confirmar lá, o app entra sozinho.</p>' +
+      '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#eee">Cancelar</button>');
+    document.getElementById('ms-codigo-fechar').onclick = () => { dc.cancelado = true; fecharTelaCodigo(); };
+    let espera = Math.max(5, Number(dc.interval || 5)) * 1000;
+    const fim = Date.now() + Number(dc.expires_in || 900) * 1000;
+    while (!dc.cancelado && Date.now() < fim) {
+      await new Promise((ok) => setTimeout(ok, espera));
+      if (dc.cancelado) return;
+      try {
+        const tk = guardarTokens(await pedirToken({ client_id: cfg.clientId,
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: dc.device_code }), null);
+        conta = { name: tk.nome, username: tk.usuario };
+        localStorage.removeItem('msLoginErro');
+        fecharTelaCodigo();
+        location.reload();
+        return;
+      } catch (e) {
+        const m = String(e.message || e);
+        if (/slow_down/.test(m)) espera += 5000;
+        else if (!/authorization_pending/.test(m)) {
+          telaCodigo('<h3>O login não completou</h3><p style="font-size:14px">' + m.slice(0, 220) + '</p>' +
+            '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff">Fechar</button>');
+          document.getElementById('ms-codigo-fechar').onclick = fecharTelaCodigo;
+          return;
+        }
+      }
+    }
+    if (!dc.cancelado) {
+      telaCodigo('<h3>O código expirou</h3><p style="font-size:14px">Toque em “Entrar de novo na conta” para pedir outro.</p>' +
+        '<button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff">Fechar</button>');
+      document.getElementById('ms-codigo-fechar').onclick = fecharTelaCodigo;
+    }
+  }
+
   async function entrar() {
     destravarLogin();
     localStorage.removeItem('loginAutoEm');
     try {
-      const pk = pkcePronto || await prepararPkce();
-      localStorage.setItem('msLoginPendente', JSON.stringify({ verifier: pk.verifier, state: pk.state }));
-      const q = new URLSearchParams({ client_id: cfg.clientId, response_type: 'code',
-        redirect_uri: redirectUri(), response_mode: 'query', scope: ESCOPOS_LOGIN,
-        state: pk.state, code_challenge: pk.challenge, code_challenge_method: 'S256',
-        prompt: 'select_account' });
-      if (conta && conta.username) q.set('login_hint', conta.username);
-      location.assign(AUTH + '/authorize?' + q.toString());
+      if (standalone()) return entrarComCodigo();
+      location.assign(await urlAutorizacao());
     } catch (e) { alert('Não consegui abrir o login da Microsoft: ' + (e.message || e) + '. Feche o app e abra de novo.'); }
   }
   const sair = () => {
