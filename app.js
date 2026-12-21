@@ -590,7 +590,7 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
-      + '<div class="lin"><span>Versão do app</span><b>v41</b></div>'
+      + '<div class="lin"><span>Versão do app</span><b>v42</b></div>'
       + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
           return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()
       + '<div class="botoes">' + (Dados.modo === 'onedrive' ? '<button class="btn" data-a="atualizar">Atualizar agora</button><button class="btn sec" data-a="sair">Sair da conta</button>'
@@ -695,7 +695,8 @@
       + secao('avulsos', 'AV', '#6D28D9', 'Gastos avulsos', 'Aniversários, IPVA, revisões…', avulsos)
       + secao('envelopes', 'EN', '#0F766E', 'Limites dos envelopes', 'Mês de ' + MESES[st.envMes], envs)
       + secao('fechamento', 'FC', '#0E7490', 'Fechamento do cartão', 'Dia em que a compra vai pra próxima fatura', fechamento)
-      + '<button class="card link" data-a="aba" data-v="extras"><span>Extras</span><span class="cinza pp">Comissões, operação, balcão e diárias a receber</span></button>'
+      + '<div class="secao"><button class="secao-cab" data-a="aba" data-v="extras"><span class="sigla" style="background:#15803D">EX</span>'
+      + '<span class="cresce col"><span>Extras</span><span class="cinza pp">Comissões, operação, balcão e diárias a receber</span></span><span class="cinza">›</span></button></div>'
       + secao('lembretes', '🔔', '#E9A21C', 'Lembretes no celular', 'Aviso das contas do dia às 6h', lbCorpo)
       + secao('openfinance', 'OF', '#45454A', 'Conexões bancárias', 'Open Finance (precisa de servidor)', ofCorpo)
       + secao('instalar', 'IN', '#B42318', 'Instalar no iPhone', 'Ícone na tela de início', instalar)
@@ -754,7 +755,7 @@
     const nomePrev = (ym) => { const [a,m] = String(ym).split('-').map(Number); return m ? MESES[m-1][0].toUpperCase()+MESES[m-1].slice(1)+'/'+a : 'Sem previsão'; };
     const meses = Object.keys(porMes).sort().map((ym) =>
       '<div class="item"><span class="cresce col"><span>' + nomePrev(ym) + '</span></span><b>' + rs(porMes[ym]) + '</b></div>').join('');
-    const itens = lista.map((o) => {
+    const itemExtra = (o) => {
       const pub = o.Status === 'publicado';
       const cor = pub ? '#157F3B' : '#E9A21C';
       const livre = o.Tipo === 'Diária';
@@ -764,11 +765,22 @@
         + ' · previsão ' + nomePrev(o._prev) + ' · ' + (livre ? 'livre de imposto' : 'bruto, incide IR') + '</span></span>'
         + '<span class="col" style="text-align:right"><b>' + rs(Number(o.Valor)||0) + '</b>'
         + '<button class="texto" data-a="extraRecebido" data-v="' + esc(o.Chave) + '">recebido</button></span></div>';
-    }).join('');
+    };
+    // Separado por tipo, como o Lucas pediu: comissão num espaço, operações
+    // (radar + balcão) em outro, diárias em outro — status visível em cada item.
+    const grupoExtra = (titulo, filtro) => {
+      const itens = lista.filter(filtro);
+      if (!itens.length) return '';
+      const sub = itens.reduce((t,o) => t + (Number(o.Valor) || 0), 0);
+      return '<section class="bloco lista"><div class="lin"><h2>' + titulo + '</h2><b>' + rs(sub) + '</b></div>'
+        + itens.map(itemExtra).join('') + '</section>';
+    };
     return cabecalho('Extras', 'A receber: ' + rs(total)) + (st.extras && st.extras._erro ? '<section class="bloco"><p class="dica">Parte dos extras não leu: ' + esc(st.extras._erro) + '</p></section>' : '')
       + '<section class="bloco lista"><div class="lin"><h2>Próximos recebimentos</h2></div>' + (meses || '<p class="dica">Nada pendente.</p>') + '</section>'
-      + '<section class="bloco lista"><div class="lin"><h2>Detalhe por extra</h2></div>' + itens
-      + '<p class="dica">Amarelo = planejado (diária: confirmado na lista da operação), verde = publicado no DOE. Comissão publicada antes do dia 10 cai no salário do dia 1º seguinte (em nov/dez 2026 o corte foi dia 04, folhas antecipadas); operação/balcão do mês entram na folha de 2 meses depois e são pagos no dia 1º do 3º mês; diária é do próprio mês de recebimento e publicação de diária no DOE não conta.</p></section>';
+      + grupoExtra('Comissões', (o) => o.Tipo === 'Comissão')
+      + grupoExtra('Operações', (o) => o.Tipo === 'Operação' || o.Tipo === 'Balcão')
+      + grupoExtra('Diárias', (o) => o.Tipo === 'Diária')
+      + '<section class="bloco"><p class="dica">Amarelo = planejado (diária: confirmado na lista da operação), verde = publicado no DOE. Comissão publicada antes do dia 10 cai no salário do dia 1º seguinte (em nov/dez 2026 o corte foi dia 04, folhas antecipadas); operação/balcão do mês entram na folha de 2 meses depois e são pagos no dia 1º do 3º mês; diária é do próprio mês de recebimento e publicação de diária no DOE não conta.</p></section>';
   }
 
   function navegacao() {
@@ -1375,5 +1387,5 @@
     await fimAbertura(t0);
   })();
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=36').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=42').catch(() => {});
 })();

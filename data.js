@@ -215,7 +215,7 @@ const Dados = (() => {
           'Pode trocar de app sem pressa: ao voltar aqui, o app continua esperando e entra sozinho.</p>' +
           '<button id="ms-codigo-copiar" style="padding:12px 18px;border-radius:10px;border:0;background:#0A4A38;color:#fff;margin:4px">Copiar código</button>' +
           '<a href="' + uriCodigo + '" target="_blank" rel="noopener" ' +
-          'style="display:inline-block;padding:12px 18px;border-radius:10px;background:#eee;color:#111;text-decoration:none;margin:4px">Abrir microsoft.com/devicelogin</a>' +
+          'style="display:inline-block;padding:12px 18px;border-radius:10px;background:#eee;color:#111;text-decoration:none;margin:4px">Abrir ' + uriTexto + '</a>' +
           '<br><button id="ms-codigo-fechar" style="padding:10px 18px;border-radius:10px;border:0;background:transparent;color:#555;margin-top:6px">Cancelar</button>');
         document.getElementById('ms-codigo-fechar').onclick = () => {
           dc.cancelado = true; localStorage.removeItem('msCodigoPendente'); fecharTelaCodigo(); };
