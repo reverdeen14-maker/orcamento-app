@@ -1,7 +1,7 @@
 // Guarda as telas do app no iPhone para abrir rápido e sem internet.
 // Os dados da planilha nunca ficam aqui: vêm sempre do OneDrive.
-const VERSAO = 'orcamento-v37';
-const ARQUIVOS = ['./', 'index.html', 'styles.css', 'config.js', 'data.js?v=36', 'app.js?v=36', 'manifest.webmanifest',
+const VERSAO = 'orcamento-v38';
+const ARQUIVOS = ['./', 'index.html', 'styles.css', 'config.js', 'data.js?v=38', 'app.js?v=38', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'icone-moeda.svg'];
 
 self.addEventListener('install', (e) => {

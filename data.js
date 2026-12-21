@@ -856,16 +856,19 @@ const Dados = (() => {
   // a leitura junta as duas planilhas e deduplica pela Chave.
   const EXTRAS_ABA = 'Extras Muse';
   const EXTRAS_CAB = ['Chave','Tipo','Descrição','Período','Valor','Status','Publicado em','Portaria','Previsão','Obs'];
-  // ATENÇÃO (21/12/2026): Lucas corrigiu que diária é do próprio mês de recebimento.
-  // Os dois seeds de diária abaixo já estão na planilha (dedupe por Chave); NÃO renomear
-  // chave nem mudar previsão aqui sem ele confirmar se são o mesmo recebimento ou meses
-  // distintos — renomear duplicaria. Diárias novas: Período = mês do recebimento.
+  // Correção do Lucas (21/12/2026): diária é do próprio mês de recebimento e
+  // publicação de diária no DOE não interessa — vale o lançamento confirmado
+  // na lista da operação. Janeiro/2027: UMA diária de R$ 1.005,62 (2 fds,
+  // 7 diárias), confirmada, recebida em janeiro. Os seeds antigos duplicavam
+  // esse valor ("Diárias novembro" publicado/previsão jan + "Diárias janeiro"
+  // previsão fev); a migração em carregarExtras() funde os dois já gravados
+  // nesta linha única, sem apagar dado e sem tocar em outras abas.
+  const DIARIA_JAN = ['diaria-2027-01','Diária','Diárias janeiro (2 fds, 7 diárias)','2027-01',1005.62,'planejado','','','2027-01','Livre de imposto. Confirmado na lista da operação'];
   const EXTRAS_SEED = [
     ['comissao-2026-11-24','Comissão','Comissão Quixadá 24–26/11','2026-11',702,'publicado','2026-12-07','2948','2027-01','Bruto, incide IR'],
-    ['diaria-2026-11','Diária','Diárias novembro (2 fds)','2026-11',1005.62,'publicado','2026-12-15','2660','2027-01','Livre de imposto'],
     ['operacao-2026-12','Operação','Operações dezembro (12 coord + 8 membro)','2026-12',3276,'planejado','','','2027-03','Bruto, incide IR. Folha fev, pago 01/03'],
     ['operacao-2027-01','Operação','Operações janeiro (6 radar + 14 balcão)','2027-01',3659.50,'planejado','','','2027-04','Bruto, incide IR. Folha mar, pago 01/04'],
-    ['diaria-2027-01','Diária','Diárias janeiro (2 fds, 7 diárias)','2027-01',1005.62,'planejado','','','2027-02','Livre de imposto'],
+    DIARIA_JAN.slice(),
   ];
   let extrasCache = null;
   const extrasRefs = {}; // caminho do workbook -> { id, nome } reais da tabela (nome pode não ser tbExtras)
@@ -1008,6 +1011,51 @@ const Dados = (() => {
     o.Chave = chave; o.Tipo = tipo; o['Descrição'] = desc; o.Status = status; o.Valor = valor;
     return o;
   }
+  // Migração idempotente da diária de janeiro/2027 (correção do Lucas
+  // 21/12/2026), só na aba Extras Muse: a linha legada 'diaria-2026-11'
+  // ("Diárias novembro", publicada no DOE) é marcada 'recebido' — sai da
+  // tela e do total sem apagar o dado — e 'diaria-2027-01' é corrigida para
+  // a forma confirmada (planejado, sem publicação/portaria, previsão
+  // 2027-01) se ainda estiver na forma antiga (previsão fev/publicado).
+  // Se 'diaria-2027-01' não existir, o seed a cria logo depois. Rodar de
+  // novo com tudo já migrado não escreve nada; diária já marcada recebida
+  // pelo Lucas nunca é ressuscitada.
+  async function migrarDiariaJan(w, range, vals) {
+    const m = /!\$?([A-Z]+)\$?(\d+)/.exec(range.address || '');
+    const col0 = m ? colNum(m[1]) : 1, lin0 = m ? Number(m[2]) : 1;
+    const escreverLinha = async (i, linha) => {
+      const lin = lin0 + i;
+      const ini = colLetra(col0) + lin, fim = colLetra(col0 + EXTRAS_CAB.length - 1) + lin;
+      await apiExtras('migrar a diária de janeiro na aba Extras Muse', 'PATCH',
+        w + folha(EXTRAS_ABA) + "/range(address='" + ini + ':' + fim + "')", { values: [linha] });
+      vals[i] = linha;
+    };
+    const ignorar = async (i, l, motivo) => {
+      if (semAcento(l[5]) === 'recebido') return;
+      const nova = EXTRAS_CAB.map((h, k) => (l[k] == null ? '' : l[k]));
+      nova[5] = 'recebido';
+      nova[9] = (String(l[9] || '').trim() ? String(l[9]).trim() + ' · ' : '') + motivo;
+      await escreverLinha(i, nova);
+    };
+    let janVisto = false;
+    for (let i = 1; i < vals.length; i++) {
+      const l = vals[i] || [];
+      const chave = String(l[0] == null ? '' : l[0]).trim();
+      if (chave === 'diaria-2026-11') {
+        await ignorar(i, l, 'Duplicado da diária de janeiro/2027 — ignorado (publicação de diária no DOE não conta)');
+      } else if (chave === 'diaria-2027-01') {
+        if (janVisto) { await ignorar(i, l, 'Diária de janeiro/2027 duplicada — ignorada'); continue; }
+        janVisto = true;
+        if (semAcento(l[5]) === 'recebido') continue; // Lucas já deu baixa: não ressuscita
+        const formaAntiga = String(l[3] || '').trim() !== '2027-01'
+          || String(l[8] || '').trim() !== '2027-01'
+          || semAcento(l[5]) === 'publicado'
+          || String(l[6] || '').trim() !== '' || String(l[7] || '').trim() !== '';
+        if (formaAntiga) await escreverLinha(i, DIARIA_JAN.slice());
+      }
+    }
+    return vals;
+  }
   async function carregarExtras(forcar) {
     if (extrasCache && !forcar) return extrasCache;
     if (modo !== 'onedrive') { extrasCache = []; return extrasCache; }
@@ -1016,7 +1064,7 @@ const Dados = (() => {
       try {
         const w = await idDe(pl);
         const { ref, range } = await garantirTbExtras(w);
-        let vals = range.values || [];
+        let vals = await migrarDiariaJan(w, range, (range.values || []).map((l) => (l || []).slice()));
         if (String(pl.ano) === '2026') {
           const existentes = new Set(vals.slice(1).map((l, i) => extraDaLinha(l, pl.ano, i)).filter(Boolean).map((o) => o.Chave));
           const novas = EXTRAS_SEED.filter((l) => !existentes.has(l[0]));

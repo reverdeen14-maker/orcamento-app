@@ -590,7 +590,7 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
-      + '<div class="lin"><span>Versão do app</span><b>v37</b></div>'
+      + '<div class="lin"><span>Versão do app</span><b>v38</b></div>'
       + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
           return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()
       + '<div class="botoes">' + (Dados.modo === 'onedrive' ? '<button class="btn" data-a="atualizar">Atualizar agora</button><button class="btn sec" data-a="sair">Sair da conta</button>'
@@ -705,15 +705,16 @@
 
   // ---------- Extras (piloto) ----------
   function previsaoExtra(o) {
+    // Diária é do próprio mês de recebimento (correção do Lucas 21/12/2026):
+    // vale o Período, ignorando Previsão/publicação — publicação de diária
+    // no DOE não conta, vale a confirmação na lista da operação.
+    if (o.Tipo === 'Diária') return o['Período'] ? String(o['Período']) : String(o['Previsão'] || '');
     if (o['Previsão']) return String(o['Previsão']);
     const somaMes = (ym, n) => { const [a,m]=ym.split('-').map(Number); const t=a*12+(m-1)+n; return Math.floor(t/12)+'-'+String(t%12+1).padStart(2,'0'); };
     if (o.Tipo === 'Comissão' && o['Publicado em']) {
       const pub = String(o['Publicado em']); const dia = Number(pub.slice(8,10));
       return somaMes(pub.slice(0,7), dia < 10 ? 1 : 2);
     }
-    // Diária é do próprio mês de recebimento (correção do Lucas 21/12/2026):
-    // sem Previsão informada, vale o Período da diária, sem somar mês à publicação.
-    if (o.Tipo === 'Diária') return o['Período'] ? String(o['Período']) : (o['Publicado em'] ? String(o['Publicado em']).slice(0,7) : '');
     if (o['Período']) return somaMes(String(o['Período']), 3);
     return '';
   }
@@ -740,7 +741,7 @@
       const livre = o.Tipo === 'Diária';
       return '<div class="item"><span style="width:12px;height:12px;border-radius:50%;background:' + cor + ';flex:none"></span>'
         + '<span class="cresce col"><span>' + esc(o['Descrição']) + '</span>'
-        + '<span class="cinza pp">' + (pub ? 'PUBLICADO ' + esc(String(o['Publicado em']||'').split('-').reverse().join('/')) + (o.Portaria ? ' · Portaria ' + esc(o.Portaria) : '') : 'PLANEJADO · aguardando DOE')
+        + '<span class="cinza pp">' + (pub ? 'PUBLICADO ' + esc(String(o['Publicado em']||'').split('-').reverse().join('/')) + (o.Portaria ? ' · Portaria ' + esc(o.Portaria) : '') : (livre ? 'CONFIRMADO · lista da operação' : 'PLANEJADO · aguardando DOE'))
         + ' · previsão ' + nomePrev(o._prev) + ' · ' + (livre ? 'livre de imposto' : 'bruto, incide IR') + '</span></span>'
         + '<span class="col" style="text-align:right"><b>' + rs(Number(o.Valor)||0) + '</b>'
         + '<button class="texto" data-a="extraRecebido" data-v="' + esc(o.Chave) + '">recebido</button></span></div>';
@@ -748,7 +749,7 @@
     return cabecalho('Extras', 'A receber: ' + rs(total)) + (st.extras && st.extras._erro ? '<section class="bloco"><p class="dica">Parte dos extras não leu: ' + esc(st.extras._erro) + '</p></section>' : '')
       + '<section class="bloco lista"><div class="lin"><h2>Próximos recebimentos</h2></div>' + (meses || '<p class="dica">Nada pendente.</p>') + '</section>'
       + '<section class="bloco lista"><div class="lin"><h2>Detalhe por extra</h2></div>' + itens
-      + '<p class="dica">Amarelo = planejado, verde = publicado no DOE. Comissão publicada antes do dia 10 cai no salário do dia 1º seguinte; operação/balcão do mês entram na folha de 2 meses depois e são pagos no dia 1º do 3º mês; diária é do próprio mês de recebimento.</p></section>';
+      + '<p class="dica">Amarelo = planejado (diária: confirmado na lista da operação), verde = publicado no DOE. Comissão publicada antes do dia 10 cai no salário do dia 1º seguinte; operação/balcão do mês entram na folha de 2 meses depois e são pagos no dia 1º do 3º mês; diária é do próprio mês de recebimento e publicação de diária no DOE não conta.</p></section>';
   }
 
   function navegacao() {
