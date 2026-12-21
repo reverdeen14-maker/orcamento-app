@@ -865,7 +865,7 @@ const Dados = (() => {
   // nesta linha única, sem apagar dado e sem tocar em outras abas.
   const DIARIA_JAN = ['diaria-2027-01','Diária','Diárias janeiro (2 fds, 7 diárias)','2027-01',1005.62,'planejado','','','2027-01','Livre de imposto. Confirmado na lista da operação'];
   const EXTRAS_SEED = [
-    ['comissao-2026-11-24','Comissão','Comissão Quixadá 24–26/11','2026-11',702,'publicado','2026-12-07','2948','2027-01','Bruto, incide IR'],
+    ['comissao-2026-11-24','Comissão','Comissão Quixadá 24–26/11','2026-11',702,'publicado','2026-12-07','2948','2027-02','Bruto, incide IR. Folha dez/2026 antecipada (corte 04/12): publicada 07/12, cai na folha de jan/2027, paga em fev'],
     ['operacao-2026-12','Operação','Operações dezembro (12 coord + 8 membro)','2026-12',3276,'planejado','','','2027-03','Bruto, incide IR. Folha fev, pago 01/03'],
     ['operacao-2027-01','Operação','Operações janeiro (6 radar + 14 balcão)','2027-01',3659.50,'planejado','','','2027-04','Bruto, incide IR. Folha mar, pago 01/04'],
     DIARIA_JAN.slice(),
@@ -1056,6 +1056,31 @@ const Dados = (() => {
     }
     return vals;
   }
+  // Migração idempotente da comissão 24-26/11/2026 (folhas nov/dez 2026
+  // antecipadas pela Seplag; corte de publicação 04/12 p/ folha dezembro):
+  // publicada 07/12/2026, não entra na folha de dezembro paga 01/01/2027 —
+  // previsão correta é fevereiro/2027. Só corrige a Previsão gravada dessa
+  // chave na aba Extras Muse; rodar de novo não escreve nada.
+  async function migrarComissaoFolhaAntecipada(w, range, vals) {
+    const m = /!\$?([A-Z]+)\$?(\d+)/.exec(range.address || '');
+    const col0 = m ? colNum(m[1]) : 1, lin0 = m ? Number(m[2]) : 1;
+    for (let i = 1; i < vals.length; i++) {
+      const l = vals[i] || [];
+      if (String(l[0] == null ? '' : l[0]).trim() !== 'comissao-2026-11-24') continue;
+      if (semAcento(l[5]) === 'recebido') continue;
+      if (String(l[8] || '').trim() === '2027-02') continue;
+      const nova = EXTRAS_CAB.map((h, k) => (l[k] == null ? '' : l[k]));
+      nova[8] = '2027-02';
+      nova[9] = (String(l[9] || '').trim() ? String(l[9]).trim() + ' · ' : '')
+        + 'Folha dez/2026 antecipada (corte 04/12): publicada 07/12, paga em fev/2027';
+      const lin = lin0 + i;
+      const ini = colLetra(col0) + lin, fim = colLetra(col0 + EXTRAS_CAB.length - 1) + lin;
+      await apiExtras('migrar a previsão da comissão de novembro na aba Extras Muse', 'PATCH',
+        w + folha(EXTRAS_ABA) + "/range(address='" + ini + ':' + fim + "')", { values: [nova] });
+      vals[i] = nova;
+    }
+    return vals;
+  }
   async function carregarExtras(forcar) {
     if (extrasCache && !forcar) return extrasCache;
     if (modo !== 'onedrive') { extrasCache = []; return extrasCache; }
@@ -1065,6 +1090,7 @@ const Dados = (() => {
         const w = await idDe(pl);
         const { ref, range } = await garantirTbExtras(w);
         let vals = await migrarDiariaJan(w, range, (range.values || []).map((l) => (l || []).slice()));
+        vals = await migrarComissaoFolhaAntecipada(w, range, vals);
         if (String(pl.ano) === '2026') {
           const existentes = new Set(vals.slice(1).map((l, i) => extraDaLinha(l, pl.ano, i)).filter(Boolean).map((o) => o.Chave));
           const novas = EXTRAS_SEED.filter((l) => !existentes.has(l[0]));
