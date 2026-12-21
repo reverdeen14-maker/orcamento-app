@@ -856,12 +856,16 @@ const Dados = (() => {
   // a leitura junta as duas planilhas e deduplica pela Chave.
   const EXTRAS_ABA = 'Extras Muse';
   const EXTRAS_CAB = ['Chave','Tipo','Descrição','Período','Valor','Status','Publicado em','Portaria','Previsão','Obs'];
+  // ATENÇÃO (21/12/2026): Lucas corrigiu que diária é do próprio mês de recebimento.
+  // Os dois seeds de diária abaixo já estão na planilha (dedupe por Chave); NÃO renomear
+  // chave nem mudar previsão aqui sem ele confirmar se são o mesmo recebimento ou meses
+  // distintos — renomear duplicaria. Diárias novas: Período = mês do recebimento.
   const EXTRAS_SEED = [
     ['comissao-2026-11-24','Comissão','Comissão Quixadá 24–26/11','2026-11',702,'publicado','2026-12-07','2948','2027-01','Bruto, incide IR'],
     ['diaria-2026-11','Diária','Diárias novembro (2 fds)','2026-11',1005.62,'publicado','2026-12-15','2660','2027-01','Livre de imposto'],
     ['operacao-2026-12','Operação','Operações dezembro (12 coord + 8 membro)','2026-12',3276,'planejado','','','2027-03','Bruto, incide IR. Folha fev, pago 01/03'],
     ['operacao-2027-01','Operação','Operações janeiro (6 radar + 14 balcão)','2027-01',3659.50,'planejado','','','2027-04','Bruto, incide IR. Folha mar, pago 01/04'],
-    ['diaria-2027-01','Diária','Diárias janeiro (2 fds, 7 diárias)','2027-01',1005.62,'planejado','','','2027-02','Livre de imposto. Previsão: mês seguinte à publicação'],
+    ['diaria-2027-01','Diária','Diárias janeiro (2 fds, 7 diárias)','2027-01',1005.62,'planejado','','','2027-02','Livre de imposto'],
   ];
   let extrasCache = null;
   const extrasRefs = {}; // caminho do workbook -> { id, nome } reais da tabela (nome pode não ser tbExtras)
