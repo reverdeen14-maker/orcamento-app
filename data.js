@@ -870,6 +870,21 @@ const Dados = (() => {
     ['comissao-2026-11-24','Comissão','Comissão Quixadá 24–26/11','2026-11',702,'publicado','2026-12-07','2948','2027-02','Bruto, incide IR. Folha dez/2026 antecipada (corte 04/12): publicada 07/12, cai na folha de jan/2027, paga em fev'],
     ['operacao-2026-12','Operação','Operações dezembro (12 coord + 8 membro)','2026-12',3276,'planejado','','','2027-03','Bruto, incide IR. Folha fev, pago 01/03'],
     ['operacao-2027-01','Operação','Operações janeiro (6 radar + 14 balcão)','2027-01',3659.50,'planejado','','','2027-04','Bruto, incide IR. Folha mar, pago 01/04'],
+    // Comissões informadas pelo Lucas em 21/12/2026 (R$ 702 cada): uma já
+    // realizada em dez/2026 aguardando publicação (esperada até 10/01/2027)
+    // e o padrão alternado planejado de 2027 (2 em jan, 1 em fev, 2 em mar,
+    // 1 em abr, 2 em mai; ter–qui nas últimas semanas do mês). Previsão pela
+    // regra dele: feita em M, publicada até dia 10 de M+1, folha de M+1,
+    // recebe em M+2.
+    ['comissao-2026-12-15','Comissão','Comissão Quixadá 15–17/12','2026-12',702,'planejado','','','2027-02','Bruto, incide IR. Realizada, aguardando publicação (esperada até 10/01/2027); folha jan, recebe fev'],
+    ['comissao-2027-01-19','Comissão','Comissão Quixadá 19–21/01','2027-01',702,'planejado','','','2027-03','Bruto, incide IR. Planejada; publicação esperada até 10/02, folha fev, recebe mar'],
+    ['comissao-2027-01-26','Comissão','Comissão Quixadá 26–28/01','2027-01',702,'planejado','','','2027-03','Bruto, incide IR. Planejada; publicação esperada até 10/02, folha fev, recebe mar'],
+    ['comissao-2027-02','Comissão','Comissão Quixadá fevereiro (última semana)','2027-02',702,'planejado','','','2027-04','Bruto, incide IR. Planejada; publicação esperada até 10/03, folha mar, recebe abr'],
+    ['comissao-2027-03-a','Comissão','Comissão Quixadá março (1ª)','2027-03',702,'planejado','','','2027-05','Bruto, incide IR. Planejada; publicação esperada até 10/04, folha abr, recebe mai'],
+    ['comissao-2027-03-b','Comissão','Comissão Quixadá março (2ª)','2027-03',702,'planejado','','','2027-05','Bruto, incide IR. Planejada; publicação esperada até 10/04, folha abr, recebe mai'],
+    ['comissao-2027-04','Comissão','Comissão Quixadá abril (última semana)','2027-04',702,'planejado','','','2027-06','Bruto, incide IR. Planejada; publicação esperada até 10/05, folha mai, recebe jun'],
+    ['comissao-2027-05-a','Comissão','Comissão Quixadá maio (1ª)','2027-05',702,'planejado','','','2027-07','Bruto, incide IR. Planejada; publicação esperada até 10/06, folha jun, recebe jul'],
+    ['comissao-2027-05-b','Comissão','Comissão Quixadá maio (2ª)','2027-05',702,'planejado','','','2027-07','Bruto, incide IR. Planejada; publicação esperada até 10/06, folha jun, recebe jul'],
     DIARIA_JAN.slice(),
   ];
   let extrasCache = null;
