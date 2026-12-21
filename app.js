@@ -590,7 +590,7 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
-      + '<div class="lin"><span>Versão do app</span><b>v42</b></div>'
+      + '<div class="lin"><span>Versão do app</span><b>v43</b></div>'
       + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
           return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()
       + '<div class="botoes">' + (Dados.modo === 'onedrive' ? '<button class="btn" data-a="atualizar">Atualizar agora</button><button class="btn sec" data-a="sair">Sair da conta</button>'
@@ -755,14 +755,44 @@
     const nomePrev = (ym) => { const [a,m] = String(ym).split('-').map(Number); return m ? MESES[m-1][0].toUpperCase()+MESES[m-1].slice(1)+'/'+a : 'Sem previsão'; };
     const meses = Object.keys(porMes).sort().map((ym) =>
       '<div class="item"><span class="cresce col"><span>' + nomePrev(ym) + '</span></span><b>' + rs(porMes[ym]) + '</b></div>').join('');
+    // Três momentos de cada extra (pedido do Lucas 21/12/2026): realizado
+    // no mês do Período, publicado na data do DOE (com portaria) e recebe
+    // no mês da Previsão. Planejamento futuro (Período depois do mês atual
+    // e ainda não publicado) é só "planejado", sem data de realização nem
+    // de publicação — ele ainda nem realizou.
+    const mesExtra = (v) => {
+      const s = String(v == null ? '' : v).trim();
+      const n = Number(s);
+      if (s && Number.isFinite(n) && n > 40000) {
+        const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000);
+        return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+      }
+      const iso = s.match(/^(\d{4})-(\d{2})/);
+      if (iso) return iso[1] + '-' + iso[2];
+      const br = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      return br ? br[3] + '-' + br[2] : '';
+    };
     const itemExtra = (o) => {
       const pub = o.Status === 'publicado';
       const cor = pub ? '#157F3B' : '#E9A21C';
       const livre = o.Tipo === 'Diária';
+      const realizado = mesExtra(o['Período']);
+      const futuro = !pub && !livre && realizado && realizado > isoHoje.slice(0, 7);
+      const recebe = mesExtra(o._prev);
+      const momentos = [];
+      if (livre) momentos.push('Confirmado na lista da operação');
+      else if (futuro) momentos.push('Planejado');
+      else {
+        if (realizado) momentos.push('Realizado em ' + nomePrev(realizado));
+        if (pub) momentos.push('Publicado em ' + dataExtra(o['Publicado em']) + (o.Portaria ? ' · Portaria ' + o.Portaria : ''));
+        else momentos.push('Aguardando publicação');
+      }
+      if (recebe) momentos.push('Recebe em ' + nomePrev(recebe));
+      momentos.push(livre ? 'livre de imposto' : 'bruto, incide IR');
       return '<div class="item"><span style="width:12px;height:12px;border-radius:50%;background:' + cor + ';flex:none"></span>'
         + '<span class="cresce col"><span>' + esc(o['Descrição']) + '</span>'
-        + '<span class="cinza pp">' + esc(o.Tipo) + ' · ' + (pub ? 'PUBLICADO ' + esc(dataExtra(o['Publicado em'])) + (o.Portaria ? ' · Portaria ' + esc(o.Portaria) : '') : (livre ? 'CONFIRMADO · lista da operação' : 'PLANEJADO · aguardando DOE'))
-        + ' · previsão ' + nomePrev(o._prev) + ' · ' + (livre ? 'livre de imposto' : 'bruto, incide IR') + '</span></span>'
+        + '<span class="cinza pp">' + esc(o.Tipo) + ' · ' + (pub ? 'PUBLICADO' : (livre ? 'CONFIRMADO' : 'PLANEJADO')) + '</span>'
+        + '<span class="cinza pp">' + esc(momentos.join(' · ')) + '</span></span>'
         + '<span class="col" style="text-align:right"><b>' + rs(Number(o.Valor)||0) + '</b>'
         + '<button class="texto" data-a="extraRecebido" data-v="' + esc(o.Chave) + '">recebido</button></span></div>';
     };
@@ -780,7 +810,7 @@
       + grupoExtra('Comissões', (o) => o.Tipo === 'Comissão')
       + grupoExtra('Operações', (o) => o.Tipo === 'Operação' || o.Tipo === 'Balcão')
       + grupoExtra('Diárias', (o) => o.Tipo === 'Diária')
-      + '<section class="bloco"><p class="dica">Amarelo = planejado (diária: confirmado na lista da operação), verde = publicado no DOE. Comissão publicada antes do dia 10 cai no salário do dia 1º seguinte (em nov/dez 2026 o corte foi dia 04, folhas antecipadas); operação/balcão do mês entram na folha de 2 meses depois e são pagos no dia 1º do 3º mês; diária é do próprio mês de recebimento e publicação de diária no DOE não conta.</p></section>';
+      + '<section class="bloco"><p class="dica">Amarelo = planejado (diária: confirmado na lista da operação), verde = publicado no DOE. Cada item mostra quando foi realizado, quando foi publicado e em que mês recebe; planejamento futuro aparece só como planejado, sem data de realização nem de publicação. Comissão publicada antes do dia 10 cai no salário do dia 1º seguinte (em nov/dez 2026 o corte foi dia 04, folhas antecipadas); operação/balcão do mês entram na folha de 2 meses depois e são pagos no dia 1º do 3º mês; diária é do próprio mês de recebimento e publicação de diária no DOE não conta.</p></section>';
   }
 
   function navegacao() {
@@ -1387,5 +1417,5 @@
     await fimAbertura(t0);
   })();
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=42').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=43').catch(() => {});
 })();
