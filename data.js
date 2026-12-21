@@ -849,9 +849,12 @@ const Dados = (() => {
 
 
   // ---------- Extras (comissões, operação radar, balcão, diárias) — piloto 21/12/2026 ----------
-  // Tabela nova tbExtras numa aba nova "Extras", criada pelo app na primeira abertura da tela.
+  // Tabela nova tbExtrasClaude numa aba nova "Extras Muse", criada pelo app na primeira
+  // abertura da tela. A aba "Extras" já existia nas planilhas com outro cadastro do Lucas
+  // (A:J e L:U ocupados) e NUNCA é usada nem alterada por este código.
   // Não toca em nenhuma tabela/fórmula existente. Linhas-semente só na planilha de 2026;
   // a leitura junta as duas planilhas e deduplica pela Chave.
+  const EXTRAS_ABA = 'Extras Muse';
   const EXTRAS_CAB = ['Chave','Tipo','Descrição','Período','Valor','Status','Publicado em','Portaria','Previsão','Obs'];
   const EXTRAS_SEED = [
     ['comissao-2026-11-24','Comissão','Comissão Quixadá 24–26/11','2026-11',702,'publicado','2026-12-07','2948','2027-01','Bruto, incide IR'],
@@ -879,8 +882,8 @@ const Dados = (() => {
     const cab = (vals && vals[0]) || [];
     return EXTRAS_CAB.every((h, k) => String(cab[k] == null ? '' : cab[k]).trim() === h);
   };
-  // Lê o range de uma tabela SOMENTE se ela estiver na aba Extras e com o
-  // cabeçalho dos Extras. Tabela de outro cadastro (ex.: uma tbExtras antiga
+  // Lê o range de uma tabela SOMENTE se ela estiver na aba Extras Muse e com o
+  // cabeçalho dos Extras. Tabela de outro cadastro (ex.: uma tabela antiga
   // de 13º/férias em outra aba) nunca é usada: devolve null e ela fica intacta.
   async function lerTabelaExtras(w, t) {
     const ref = refTabela(t);
@@ -888,12 +891,12 @@ const Dados = (() => {
     try {
       r = await api('GET', caminhoTabela(w, ref) + '/range?$select=values,address', undefined, 0, true);
     } catch (e) { return null; }
-    if (folhaDoEndereco(r.address) !== 'Extras') return null;
+    if (folhaDoEndereco(r.address) !== EXTRAS_ABA) return null;
     if (!cabExtrasOk(r.values)) return null;
     return { ref, range: r };
   }
-  // Cria a tabela dos Extras num bloco de 10 colunas da aba Extras (A:J, ou
-  // L:U se A:J já tiver outro cadastro). Nunca apaga nem sobrescreve dados:
+  // Cria a tabela dos Extras no bloco A:J da aba Extras Muse. Nunca apaga nem
+  // sobrescreve dados:
   // só escreve o cabeçalho se o bloco estiver vazio ou já for o nosso.
   async function criarTabelaExtras(w, colIni, linhas) {
     const colFim = colLetra(colNum(colIni) + EXTRAS_CAB.length - 1);
@@ -902,8 +905,8 @@ const Dados = (() => {
     const temConteudo = (linhas || []).some((l) => (l || []).some((c) => String(c == null ? '' : c).trim() !== ''));
     if (!cabOk && temConteudo) return null; // bloco ocupado por outro cadastro
     if (!cabOk) {
-      await apiExtras('escrever o cabeçalho da aba Extras', 'PATCH',
-        w + folha('Extras') + "/range(address='" + colIni + '1:' + colFim + "1')", { values: [EXTRAS_CAB] });
+      await apiExtras('escrever o cabeçalho da aba Extras Muse', 'PATCH',
+        w + folha(EXTRAS_ABA) + "/range(address='" + colIni + '1:' + colFim + "1')", { values: [EXTRAS_CAB] });
     }
     let ultima = 1;
     (linhas || []).forEach((l, i) => { if ((l || []).some((c) => String(c == null ? '' : c).trim() !== '')) ultima = i + 1; });
@@ -911,7 +914,7 @@ const Dados = (() => {
     // vai só até a última linha com conteúdo.
     let criada = null, erroCriacao = null;
     try {
-      criada = await api('POST', w + folha('Extras') + '/tables/add',
+      criada = await api('POST', w + folha(EXTRAS_ABA) + '/tables/add',
         { address: colIni + '1:' + colFim + ultima, hasHeaders: true }, 0, true);
     } catch (e) { erroCriacao = e; }
     if (!criada && ultima === 1) {
@@ -919,57 +922,55 @@ const Dados = (() => {
       // temporária, cria sobre 2 linhas e apaga a linha em seguida (se a
       // exclusão falhar, ela é ignorada na leitura pela Chave '__').
       await apiExtras('preparar a primeira linha da tabela Extras', 'PATCH',
-        w + folha('Extras') + "/range(address='" + colIni + '2:' + colFim + "2')",
+        w + folha(EXTRAS_ABA) + "/range(address='" + colIni + '2:' + colFim + "2')",
         { values: [['__extras_init__', '', '', '', 0, 'planejado', '', '', '', '']] });
       try {
-        criada = await api('POST', w + folha('Extras') + '/tables/add',
+        criada = await api('POST', w + folha(EXTRAS_ABA) + '/tables/add',
           { address: colIni + '1:' + colFim + '2', hasHeaders: true }, 0, true);
-      } catch (e) { throw erroExtras('criar a tabela na aba Extras (' + colIni + '1:' + colFim + '2)', e); }
+      } catch (e) { throw erroExtras('criar a tabela na aba Extras Muse (' + colIni + '1:' + colFim + '2)', e); }
       try {
         await api('DELETE', w + '/tables/' + encodeURIComponent(criada.id || criada.name) + '/rows/0', undefined, 0, true);
       } catch (e) { /* linha temporária fica, filtrada na leitura */ }
     }
-    if (!criada) throw erroExtras('criar a tabela na aba Extras (' + colIni + '1:' + colFim + ultima + ')', erroCriacao);
-    // Rename opcional (falha se já houver uma tbExtras de outro cadastro);
+    if (!criada) throw erroExtras('criar a tabela na aba Extras Muse (' + colIni + '1:' + colFim + ultima + ')', erroCriacao);
+    // Rename opcional (falha se já houver uma tbExtrasClaude de outro cadastro);
     // a leitura usa o id/nome reais retornados, nunca um nome assumido.
     let t = criada;
-    if (String(t.name).toLowerCase() !== 'tbextras') {
+    if (String(t.name).toLowerCase() !== 'tbextrasclaude') {
       try {
-        const ren = await api('PATCH', w + '/tables/' + encodeURIComponent(t.id || t.name), { name: 'tbExtras' }, 0, true);
+        const ren = await api('PATCH', w + '/tables/' + encodeURIComponent(t.id || t.name), { name: 'tbExtrasClaude' }, 0, true);
         if (ren && ren.name) t = ren;
       } catch (e) { /* segue com o nome real gerado */ }
     }
     const lida = await lerTabelaExtras(w, t);
-    if (!lida) throw new Error('Extras — a tabela criada na aba Extras não confirmou na leitura (' + bloco + ').');
+    if (!lida) throw new Error('Extras — a tabela criada na aba Extras Muse não confirmou na leitura (' + bloco + ').');
     return lida;
   }
   async function garantirTbExtras(w) {
-    // 1) A aba Extras existe? (Nunca procurar tabela pelo nome no workbook
-    //    inteiro: pode existir uma tbExtras de outro cadastro em outra aba,
+    // 1) A aba Extras Muse existe? (Nunca procurar tabela pelo nome no workbook
+    //    inteiro: pode existir uma tabela de outro cadastro em outra aba,
     //    ex.: 13º/férias — foi o que a v34 leu por engano.)
     const listarAbas = async () => ((await apiExtras('listar abas da planilha', 'GET', w + '/worksheets?$select=id,name')) || {}).value || [];
     let abas = await listarAbas();
-    if (!abas.some((a) => a.name === 'Extras')) {
-      await apiExtras('criar a aba Extras', 'POST', w + '/worksheets/add', { name: 'Extras' });
+    if (!abas.some((a) => a.name === EXTRAS_ABA)) {
+      await apiExtras('criar a aba Extras Muse', 'POST', w + '/worksheets/add', { name: EXTRAS_ABA });
       abas = await listarAbas();
-      if (!abas.some((a) => a.name === 'Extras')) throw new Error('Extras — criar a aba Extras: a Microsoft não confirmou a aba nova.');
+      if (!abas.some((a) => a.name === EXTRAS_ABA)) throw new Error('Extras — criar a aba Extras Muse: a Microsoft não confirmou a aba nova.');
     }
-    // 2) Tabelas DA aba Extras: usa a que tiver o cabeçalho dos Extras.
-    const naAba = ((await apiExtras('listar tabelas da aba Extras', 'GET', w + folha('Extras') + '/tables?$select=id,name')) || {}).value || [];
+    // 2) Tabelas DA aba Extras Muse: usa a que tiver o cabeçalho dos Extras.
+    const naAba = ((await apiExtras('listar tabelas da aba Extras Muse', 'GET', w + folha(EXTRAS_ABA) + '/tables?$select=id,name')) || {}).value || [];
     for (const t of naAba) {
       const lida = await lerTabelaExtras(w, t);
       if (lida) { extrasRefs[w] = lida.ref; return lida; }
     }
-    // 3) Nenhuma tabela nossa na aba: cria em A:J se livre; se A:J for de
-    //    outro cadastro, cria em L:U. Dados existentes nunca são tocados.
-    for (const colIni of ['A', 'L']) {
-      const colFim = colLetra(colNum(colIni) + EXTRAS_CAB.length - 1);
-      const atual = await apiExtras('ler a aba Extras', 'GET',
-        w + folha('Extras') + "/range(address='" + colIni + '1:' + colFim + "200')?$select=values");
-      const criada = await criarTabelaExtras(w, colIni, (atual && atual.values) || []);
-      if (criada) { extrasRefs[w] = criada.ref; return criada; }
-    }
-    throw new Error('Extras — a aba Extras já tem outro cadastro em A:J e em L:U; nada foi alterado.');
+    // 3) Nenhuma tabela nossa na aba: cria em A:J se o bloco estiver vazio ou
+    //    já tiver o nosso cabeçalho exato. Se "Extras Muse" já existir com
+    //    outro conteúdo, não sobrescreve nada e reporta o erro.
+    const atual = await apiExtras('ler a aba Extras Muse', 'GET',
+      w + folha(EXTRAS_ABA) + "/range(address='A1:J200')?$select=values");
+    const criada = await criarTabelaExtras(w, 'A', (atual && atual.values) || []);
+    if (criada) { extrasRefs[w] = criada.ref; return criada; }
+    throw new Error('Extras — a aba Extras Muse já tem outro cadastro em A:J; nada foi alterado.');
   }
   // Linha de extra de verdade x resíduo da planilha (linhas de configuração lidas
   // junto, ex.: descrição "Sim"/"Não", valor 0, sem previsão — visto na v33).
@@ -1027,8 +1028,8 @@ const Dados = (() => {
               const c0 = m ? colNum(m[1]) : 1, lin0 = m ? Number(m[2]) : 1;
               const ini = colLetra(c0) + (lin0 + ultima);
               const fim = colLetra(c0 + EXTRAS_CAB.length - 1) + (lin0 + ultima + novas.length - 1);
-              await apiExtras('gravar os extras iniciais na aba Extras', 'PATCH',
-                w + folha('Extras') + "/range(address='" + ini + ':' + fim + "')",
+              await apiExtras('gravar os extras iniciais na aba Extras Muse', 'PATCH',
+                w + folha(EXTRAS_ABA) + "/range(address='" + ini + ':' + fim + "')",
                 { values: novas });
             }
             vals = vals.concat(novas);
@@ -1063,9 +1064,9 @@ const Dados = (() => {
     const m = /!\$?([A-Z]+)\$?(\d+)/.exec(r.address || '');
     const col0 = m ? colNum(m[1]) : 1, lin0 = m ? Number(m[2]) : 1;
     const cel = colLetra(col0 + EXTRAS_CAB.indexOf('Status')) + (lin0 + 1 + idx);
-    if (folhaDoEndereco(r.address) !== 'Extras') throw new Error('A tabela dos Extras não está na aba Extras. Atualize e tente de novo.');
+    if (folhaDoEndereco(r.address) !== EXTRAS_ABA) throw new Error('A tabela dos Extras não está na aba Extras Muse. Atualize e tente de novo.');
     await apiExtras('marcar o extra como ' + status, 'PATCH',
-      w + folha('Extras') + "/range(address='" + cel + "')", { values: [[status]] });
+      w + folha(EXTRAS_ABA) + "/range(address='" + cel + "')", { values: [[status]] });
     extrasCache = null;
     return carregarExtras(true);
   }
