@@ -865,6 +865,8 @@ const Dados = (() => {
   // nesta linha única, sem apagar dado e sem tocar em outras abas.
   const DIARIA_JAN = ['diaria-2027-01','Diária','Diárias janeiro (2 fds, 7 diárias)','2027-01',1005.62,'planejado','','','2027-01','Livre de imposto. Confirmado na lista da operação'];
   const EXTRAS_SEED = [
+    ['comissao-2026-10-20','Comissão','Comissão Quixadá 20–22/10','2026-10',702,'publicado','2026-11-05','','2027-01','Bruto, incide IR. Folha nov/2026 antecipada (corte 04/11): publicada 05/11, cai na folha de dez/2026, paga 01/01/2027'],
+    ['operacao-2026-10','Operação','Operações outubro','2026-10',2275,'publicado','2026-12-02','2762','2027-01','Bruto, incide IR. Feitas em out, publicadas em dez, folha dez, pago 01/01/2027'],
     ['comissao-2026-11-24','Comissão','Comissão Quixadá 24–26/11','2026-11',702,'publicado','2026-12-07','2948','2027-02','Bruto, incide IR. Folha dez/2026 antecipada (corte 04/12): publicada 07/12, cai na folha de jan/2027, paga em fev'],
     ['operacao-2026-12','Operação','Operações dezembro (12 coord + 8 membro)','2026-12',3276,'planejado','','','2027-03','Bruto, incide IR. Folha fev, pago 01/03'],
     ['operacao-2027-01','Operação','Operações janeiro (6 radar + 14 balcão)','2027-01',3659.50,'planejado','','','2027-04','Bruto, incide IR. Folha mar, pago 01/04'],
