@@ -6,7 +6,7 @@
   const isoHoje = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
 
   const st = {
-    aba: 'inicio', sub: 'pagar', m: null, carregando: true, erro: '', aviso: '', conta: null, modo: 'demo', atualizadoEm: null,
+    aba: 'inicio', sub: 'pagar', extras: null, extrasErro: '', m: null, carregando: true, erro: '', aviso: '', conta: null, modo: 'demo', atualizadoEm: null,
     fat: { cartao: null, idx: null, filtro: 'Todos' }, orcMes: null, aberto: 'planilha', folha: null,
     lanc: { forma: 'cartao', tipo: 'Saída', valor: '', desc: '', data: isoHoje, cat: '', cartao: '', parcelas: 1, mensal: false, comp: '', modoValor: 'total' },
     aj: { mes: isoHoje.slice(0, 7), conta: '', valor: '', obs: '' },
@@ -19,7 +19,7 @@
   // tocar na notificação abre o app já na lista de contas (…/?aba=contas)
   (() => {
     const p = new URLSearchParams(location.search).get('aba');
-    if (['inicio', 'contas', 'cartoes', 'orcamento', 'mais'].includes(p)) { st.aba = p; if (p === 'contas') st.sub = 'pagar'; history.replaceState(null, '', location.pathname); }
+    if (['inicio', 'contas', 'cartoes', 'orcamento', 'mais', 'extras'].includes(p)) { st.aba = p; if (p === 'contas') st.sub = 'pagar'; history.replaceState(null, '', location.pathname); }
   })();
   const $app = document.getElementById('app');
 
@@ -590,7 +590,7 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
-      + '<div class="lin"><span>Versão do app</span><b>v31</b></div>'
+      + '<div class="lin"><span>Versão do app</span><b>v32</b></div>'
       + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
           return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()
       + '<div class="botoes">' + (Dados.modo === 'onedrive' ? '<button class="btn" data-a="atualizar">Atualizar agora</button><button class="btn sec" data-a="sair">Sair da conta</button>'
@@ -695,10 +695,58 @@
       + secao('avulsos', 'AV', '#6D28D9', 'Gastos avulsos', 'Aniversários, IPVA, revisões…', avulsos)
       + secao('envelopes', 'EN', '#0F766E', 'Limites dos envelopes', 'Mês de ' + MESES[st.envMes], envs)
       + secao('fechamento', 'FC', '#0E7490', 'Fechamento do cartão', 'Dia em que a compra vai pra próxima fatura', fechamento)
+      + '<button class="card link" data-a="aba" data-v="extras"><span>Extras</span><span class="cinza pp">Comissões, operação, balcão e diárias a receber</span></button>'
       + secao('lembretes', '🔔', '#E9A21C', 'Lembretes no celular', 'Aviso das contas do dia às 6h', lbCorpo)
       + secao('openfinance', 'OF', '#45454A', 'Conexões bancárias', 'Open Finance (precisa de servidor)', ofCorpo)
       + secao('instalar', 'IN', '#B42318', 'Instalar no iPhone', 'Ícone na tela de início', instalar)
       + '</section>' + rodapeStatus();
+  }
+
+
+  // ---------- Extras (piloto) ----------
+  function previsaoExtra(o) {
+    if (o['Previsão']) return String(o['Previsão']);
+    const somaMes = (ym, n) => { const [a,m]=ym.split('-').map(Number); const t=a*12+(m-1)+n; return Math.floor(t/12)+'-'+String(t%12+1).padStart(2,'0'); };
+    if (o.Tipo === 'Comissão' && o['Publicado em']) {
+      const pub = String(o['Publicado em']); const dia = Number(pub.slice(8,10));
+      return somaMes(pub.slice(0,7), dia < 10 ? 1 : 2);
+    }
+    if (o.Tipo === 'Diária' && o['Publicado em']) return somaMes(String(o['Publicado em']).slice(0,7), 1);
+    if (o['Período']) return somaMes(String(o['Período']), 3);
+    return '';
+  }
+  function telaExtras() {
+    if (!st.extras && !st.extrasErro) {
+      Dados.carregarExtras().then((l) => { st.extras = l; desenhar(); })
+        .catch((e) => { st.extrasErro = e.message || String(e); desenhar(); });
+      return cabecalho('Extras', 'Comissões, operação, balcão e diárias') + '<section class="bloco"><p class="dica">Carregando extras…</p></section>';
+    }
+    if (st.extrasErro) return cabecalho('Extras', 'Comissões, operação, balcão e diárias')
+      + '<section class="bloco"><p class="dica">Não consegui ler os extras: ' + esc(st.extrasErro) + '</p></section>';
+    const lista = (st.extras || []).filter((o) => o.Status !== 'recebido')
+      .map((o) => ({ ...o, _prev: previsaoExtra(o) }))
+      .sort((a,b) => String(a._prev).localeCompare(String(b._prev)));
+    const total = lista.reduce((t,o) => t + (Number(o.Valor) || 0), 0);
+    const porMes = {};
+    lista.forEach((o) => { porMes[o._prev] = (porMes[o._prev] || 0) + (Number(o.Valor) || 0); });
+    const nomePrev = (ym) => { const [a,m] = String(ym).split('-').map(Number); return m ? MESES[m-1][0].toUpperCase()+MESES[m-1].slice(1)+'/'+a : 'Sem previsão'; };
+    const meses = Object.keys(porMes).sort().map((ym) =>
+      '<div class="item"><span class="cresce col"><span>' + nomePrev(ym) + '</span></span><b>' + rs(porMes[ym]) + '</b></div>').join('');
+    const itens = lista.map((o) => {
+      const pub = o.Status === 'publicado';
+      const cor = pub ? '#157F3B' : '#E9A21C';
+      const livre = o.Tipo === 'Diária';
+      return '<div class="item"><span style="width:12px;height:12px;border-radius:50%;background:' + cor + ';flex:none"></span>'
+        + '<span class="cresce col"><span>' + esc(o['Descrição']) + '</span>'
+        + '<span class="cinza pp">' + (pub ? 'PUBLICADO ' + esc(String(o['Publicado em']||'').split('-').reverse().join('/')) + (o.Portaria ? ' · Portaria ' + esc(o.Portaria) : '') : 'PLANEJADO · aguardando DOE')
+        + ' · previsão ' + nomePrev(o._prev) + ' · ' + (livre ? 'livre de imposto' : 'bruto, incide IR') + '</span></span>'
+        + '<span class="col" style="text-align:right"><b>' + rs(Number(o.Valor)||0) + '</b>'
+        + '<button class="texto" data-a="extraRecebido" data-v="' + esc(o.Chave) + '">recebido</button></span></div>';
+    }).join('');
+    return cabecalho('Extras', 'A receber: ' + rs(total))
+      + '<section class="bloco lista"><div class="lin"><h2>Próximos recebimentos</h2></div>' + (meses || '<p class="dica">Nada pendente.</p>') + '</section>'
+      + '<section class="bloco lista"><div class="lin"><h2>Detalhe por extra</h2></div>' + itens
+      + '<p class="dica">Amarelo = planejado, verde = publicado no DOE. Comissão publicada antes do dia 10 cai no salário do dia 1º seguinte; operação/balcão do mês entram na folha de 2 meses depois e são pagos no dia 1º do 3º mês; diária cai no mês seguinte à publicação.</p></section>';
   }
 
   function navegacao() {
@@ -818,7 +866,7 @@
       if ($app.querySelector('.abertura:not(.sai)') && !st.aviso) return;
       html = telaAbertura(false);
     } else {
-      const t = { inicio: telaInicio, contas: telaContas, lancar: telaLancar, cartoes: telaCartoes, orcamento: telaOrcamento, mais: telaMais }[st.aba]();
+      const t = { inicio: telaInicio, contas: telaContas, lancar: telaLancar, cartoes: telaCartoes, orcamento: telaOrcamento, mais: telaMais, extras: telaExtras }[st.aba]();
       html = '<main class="rolagem' + (st.abertura === 'saindo' ? ' entra' : '') + '">' + faixaErro() + t + '</main>' + (st.aba === 'lancar' ? '' : navegacao()) + folha();
     }
     // na saída, a mesma abertura que estava na tela esmaece por cima das telas (sem recomeçar a animação)
@@ -892,6 +940,7 @@
     aba: (d) => { st.aba = d.v; if (d.s) st.sub = d.s; else if (d.v === 'contas' && !d.s) st.sub = st.sub || 'pagar'; desenhar(); },
     sub: (d) => { st.sub = d.v; desenhar(); },
     atualizar: () => recarregar(),
+    extraRecebido: async (d) => { try { st.extras = await Dados.marcarExtra(d.v, 'recebido'); avisar('Extra marcado como recebido.'); } catch (e) { avisar(e.message || String(e)); } desenhar(); },
     mes: async (d) => {
       const x = mesDaSerie(st.m.mesRef);
       const novo = Dados.paraSerie(new Date(x.ano, x.mes + Number(d.d), 1));
@@ -1303,5 +1352,5 @@
     await fimAbertura(t0);
   })();
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=31').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=32').catch(() => {});
 })();

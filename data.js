@@ -847,11 +847,84 @@ const Dados = (() => {
     };
   }
 
+
+  // ---------- Extras (comissões, operação radar, balcão, diárias) — piloto 21/12/2026 ----------
+  // Tabela nova tbExtras numa aba nova "Extras", criada pelo app na primeira abertura da tela.
+  // Não toca em nenhuma tabela/fórmula existente. Linhas-semente só na planilha de 2026;
+  // a leitura junta as duas planilhas e deduplica pela Chave.
+  const EXTRAS_CAB = ['Chave','Tipo','Descrição','Período','Valor','Status','Publicado em','Portaria','Previsão','Obs'];
+  const EXTRAS_SEED = [
+    ['comissao-2026-11-24','Comissão','Comissão Quixadá 24–26/11','2026-11',702,'publicado','2026-12-07','2948','2027-01','Bruto, incide IR'],
+    ['diaria-2026-11','Diária','Diárias novembro (2 fds)','2026-11',1005.62,'publicado','2026-12-15','2660','2027-01','Livre de imposto'],
+    ['operacao-2026-12','Operação','Operações dezembro (12 coord + 8 membro)','2026-12',3276,'planejado','','','2027-03','Bruto, incide IR. Folha fev, pago 01/03'],
+    ['operacao-2027-01','Operação','Operações janeiro (6 radar + 14 balcão)','2027-01',3659.50,'planejado','','','2027-04','Bruto, incide IR. Folha mar, pago 01/04'],
+    ['diaria-2027-01','Diária','Diárias janeiro (2 fds, 7 diárias)','2027-01',1005.62,'planejado','','','2027-02','Livre de imposto. Previsão: mês seguinte à publicação'],
+  ];
+  let extrasCache = null;
+  async function garantirTbExtras(w) {
+    try {
+      const r = await api('GET', w + "/tables('tbExtras')/range?$select=values,address", undefined, 0, true);
+      return r;
+    } catch (e) { /* não existe ainda: cria */ }
+    try { await api('POST', w + '/worksheets/add', { name: 'Extras' }, 0, true); } catch (e) { /* aba já existe */ }
+    await api('PATCH', w + folha('Extras') + "/range(address='A1:J2')",
+      { values: [EXTRAS_CAB, EXTRAS_CAB.map(() => '')] }, 0, true);
+    const t = await api('POST', w + '/tables/add', { address: 'Extras!A1:J2', hasHeaders: true }, 0, true);
+    if (t && t.id && t.name !== 'tbExtras') {
+      try { await api('PATCH', w + '/tables/' + encodeURIComponent(t.id), { name: 'tbExtras' }, 0, true); } catch (e) { /* segue com nome gerado */ }
+    }
+    return api('GET', w + "/tables('tbExtras')/range?$select=values,address", undefined, 0, true);
+  }
+  async function carregarExtras(forcar) {
+    if (extrasCache && !forcar) return extrasCache;
+    if (modo !== 'onedrive') { extrasCache = []; return extrasCache; }
+    const porChave = {};
+    for (const pl of cfg.planilhas) {
+      const w = await idDe(pl);
+      const r = await garantirTbExtras(w);
+      let vals = r.values || [];
+      if (String(pl.ano) === '2026') {
+        const existentes = new Set(vals.slice(1).map((l) => String(l[0] || '')));
+        const novas = EXTRAS_SEED.filter((l) => !existentes.has(l[0]));
+        if (novas.length) {
+          await api('POST', w + "/tables('tbExtras')/rows/add", { values: novas }, 0, true);
+          vals = vals.concat(novas);
+        }
+      }
+      vals.slice(1).forEach((l, i) => {
+        if (!l[0]) return;
+        const o = { _ano: pl.ano, _i: i };
+        EXTRAS_CAB.forEach((h, k) => { o[h] = l[k]; });
+        const ant = porChave[o.Chave];
+        const peso = (x) => x.Status === 'recebido' ? 2 : x.Status === 'publicado' ? 1 : 0;
+        if (!ant || peso(o) >= peso(ant)) porChave[o.Chave] = o;
+      });
+    }
+    extrasCache = Object.values(porChave);
+    return extrasCache;
+  }
+  async function marcarExtra(chave, status) {
+    const lista = await carregarExtras();
+    const o = lista.find((x) => x.Chave === chave);
+    if (!o) throw new Error('Extra não encontrado: ' + chave);
+    const pl = cfg.planilhas.find((p) => String(p.ano) === String(o._ano));
+    const w = await idDe(pl);
+    const r = await api('GET', w + "/tables('tbExtras')/range?$select=values,address", undefined, 0, true);
+    const idx = (r.values || []).findIndex((l, i) => i > 0 && String(l[0]) === chave) - 1;
+    if (idx < 0) throw new Error('Linha do extra sumiu da planilha. Atualize e tente de novo.');
+    const m = /!\$?([A-Z]+)\$?(\d+)/.exec(r.address || '');
+    const col0 = m ? colNum(m[1]) : 1, lin0 = m ? Number(m[2]) : 1;
+    const cel = colLetra(col0 + EXTRAS_CAB.indexOf('Status')) + (lin0 + 1 + idx);
+    await api('PATCH', w + folha('Extras') + "/range(address='" + cel + "')", { values: [[status]] }, 0, true);
+    extrasCache = null;
+    return carregarExtras(true);
+  }
+
   // token da conta Microsoft, para o servidor de lembretes conferir que é a conta dona das planilhas
   const tokenAtual = () => token();
   // true só quando os dados vieram da planilha agora (não da cópia guardada no aparelho)
   const temDados = () => modo === 'demo' || (raw !== null && !leituraFalhou);
 
   return { iniciar, entrar, sair, carregar, ultimoSalvo, adicionar, alterar, limpar, apagar, mudarMes, trocarAno, usarDemo, tokenAtual, pegarAvisoMigracao, temDados, ligarAnos,
-    paraSerie, deSerie, planilha, get modo() { return modo; } };
+    paraSerie, deSerie, planilha, carregarExtras, marcarExtra, get modo() { return modo; } };
 })();
