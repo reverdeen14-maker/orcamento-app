@@ -6,7 +6,7 @@
   const isoHoje = hoje.getFullYear() + '-' + String(hoje.getMonth() + 1).padStart(2, '0') + '-' + String(hoje.getDate()).padStart(2, '0');
 
   const st = {
-    aba: 'inicio', sub: 'pagar', extras: null, extrasErro: '', m: null, carregando: true, erro: '', aviso: '', conta: null, modo: 'demo', atualizadoEm: null,
+    aba: 'inicio', sub: 'pagar', extras: null, extrasErro: '', extrasMes: null, m: null, carregando: true, erro: '', aviso: '', conta: null, modo: 'demo', atualizadoEm: null,
     fat: { cartao: null, idx: null, filtro: 'Todos' }, orcMes: null, aberto: 'planilha', folha: null,
     lanc: { forma: 'cartao', tipo: 'Saída', valor: '', desc: '', data: isoHoje, cat: '', cartao: '', parcelas: 1, mensal: false, comp: '', modoValor: 'total' },
     aj: { mes: isoHoje.slice(0, 7), conta: '', valor: '', obs: '' },
@@ -590,7 +590,7 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
-      + '<div class="lin"><span>Versão do app</span><b>v43</b></div>'
+      + '<div class="lin"><span>Versão do app</span><b>v44</b></div>'
       + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
           return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()
       + '<div class="botoes">' + (Dados.modo === 'onedrive' ? '<button class="btn" data-a="atualizar">Atualizar agora</button><button class="btn sec" data-a="sair">Sair da conta</button>'
@@ -753,8 +753,6 @@
     const porMes = {};
     lista.forEach((o) => { porMes[o._prev] = (porMes[o._prev] || 0) + (Number(o.Valor) || 0); });
     const nomePrev = (ym) => { const [a,m] = String(ym).split('-').map(Number); return m ? MESES[m-1][0].toUpperCase()+MESES[m-1].slice(1)+'/'+a : 'Sem previsão'; };
-    const meses = Object.keys(porMes).sort().map((ym) =>
-      '<div class="item"><span class="cresce col"><span>' + nomePrev(ym) + '</span></span><b>' + rs(porMes[ym]) + '</b></div>').join('');
     // Três momentos de cada extra (pedido do Lucas 21/12/2026): realizado
     // no mês do Período, publicado na data do DOE (com portaria) e recebe
     // no mês da Previsão. Planejamento futuro (Período depois do mês atual
@@ -796,21 +794,30 @@
         + '<span class="col" style="text-align:right"><b>' + rs(Number(o.Valor)||0) + '</b>'
         + '<button class="texto" data-a="extraRecebido" data-v="' + esc(o.Chave) + '">recebido</button></span></div>';
     };
-    // Separado por tipo, como o Lucas pediu: comissão num espaço, operações
-    // (radar + balcão) em outro, diárias em outro — status visível em cada item.
-    const grupoExtra = (titulo, filtro) => {
-      const itens = lista.filter(filtro);
+    // Por meses (pedido do Lucas 21/12/2026): uma janelinha de cada mês de
+    // recebimento com o total; clicando, detalha embaixo os extras do mês,
+    // separados por tipo. Primeiro mês já abre.
+    const mesesOrd = Object.keys(porMes).sort();
+    if (!st.extrasMes || !mesesOrd.includes(st.extrasMes)) st.extrasMes = mesesOrd[0] || null;
+    const grupoMes = (titulo, itens) => {
       if (!itens.length) return '';
       const sub = itens.reduce((t,o) => t + (Number(o.Valor) || 0), 0);
-      return '<section class="bloco lista"><div class="lin"><h2>' + titulo + '</h2><b>' + rs(sub) + '</b></div>'
-        + itens.map(itemExtra).join('') + '</section>';
+      return '<div class="lin" style="margin-top:10px"><h2>' + titulo + '</h2><b>' + rs(sub) + '</b></div>' + itens.map(itemExtra).join('');
     };
-    return cabecalho('Extras', 'A receber: ' + rs(total)) + (st.extras && st.extras._erro ? '<section class="bloco"><p class="dica">Parte dos extras não leu: ' + esc(st.extras._erro) + '</p></section>' : '')
-      + '<section class="bloco lista"><div class="lin"><h2>Próximos recebimentos</h2></div>' + (meses || '<p class="dica">Nada pendente.</p>') + '</section>'
-      + grupoExtra('Comissões', (o) => o.Tipo === 'Comissão')
-      + grupoExtra('Operações', (o) => o.Tipo === 'Operação' || o.Tipo === 'Balcão')
-      + grupoExtra('Diárias', (o) => o.Tipo === 'Diária')
-      + '<section class="bloco"><p class="dica">Amarelo = planejado (diária: confirmado na lista da operação), verde = publicado no DOE. Cada item mostra quando foi realizado, quando foi publicado e em que mês recebe; planejamento futuro aparece só como planejado, sem data de realização nem de publicação. Comissão publicada antes do dia 10 cai no salário do dia 1º seguinte (em nov/dez 2026 o corte foi dia 04, folhas antecipadas); operação/balcão do mês entram na folha de 2 meses depois e são pagos no dia 1º do 3º mês; diária é do próprio mês de recebimento e publicação de diária no DOE não conta.</p></section>';
+    const cardMes = (ym) => {
+      const itens = lista.filter((o) => o._prev === ym);
+      const aberto = st.extrasMes === ym;
+      return '<section class="bloco lista"><button class="secao-cab" data-a="extrasMes" data-v="' + esc(ym) + '" aria-expanded="' + aberto + '" style="width:100%">'
+        + '<span class="cresce col"><span>' + nomePrev(ym) + '</span><span class="cinza pp">' + itens.length + (itens.length === 1 ? ' extra' : ' extras') + '</span></span>'
+        + '<b>' + rs(porMes[ym]) + '</b><span class="cinza">' + (aberto ? '\u25be' : '\u203a') + '</span></button>'
+        + (aberto ? grupoMes('Comiss\u00f5es', itens.filter((o) => o.Tipo === 'Comiss\u00e3o'))
+          + grupoMes('Opera\u00e7\u00f5es', itens.filter((o) => o.Tipo === 'Opera\u00e7\u00e3o' || o.Tipo === 'Balc\u00e3o'))
+          + grupoMes('Di\u00e1rias', itens.filter((o) => o.Tipo === 'Di\u00e1ria')) : '')
+        + '</section>';
+    };
+    return cabecalho('Extras', 'A receber: ' + rs(total)) + (st.extras && st.extras._erro ? '<section class="bloco"><p class="dica">Parte dos extras n\u00e3o leu: ' + esc(st.extras._erro) + '</p></section>' : '')
+      + (mesesOrd.length ? mesesOrd.map(cardMes).join('') : '<section class="bloco"><p class="dica">Nada pendente.</p></section>')
+      + '<section class="bloco"><p class="dica">Toque num m\u00eas pra detalhar os extras dele. Amarelo = planejado (di\u00e1ria: confirmado na lista da opera\u00e7\u00e3o), verde = publicado no DOE. Cada item mostra quando foi realizado, quando foi publicado e em que m\u00eas recebe; planejamento futuro aparece s\u00f3 como planejado. Comiss\u00e3o publicada antes do dia 10 cai no sal\u00e1rio do dia 1\u00ba seguinte (em nov/dez 2026 o corte foi dia 04, folhas antecipadas); opera\u00e7\u00e3o/balc\u00e3o do m\u00eas entram na folha de 2 meses depois e s\u00e3o pagos no dia 1\u00ba do 3\u00ba m\u00eas; di\u00e1ria \u00e9 do pr\u00f3prio m\u00eas de recebimento e publica\u00e7\u00e3o de di\u00e1ria no DOE n\u00e3o conta.</p></section>';
   }
 
   function navegacao() {
@@ -1005,6 +1012,7 @@
     sub: (d) => { st.sub = d.v; desenhar(); },
     atualizar: () => recarregar(),
     extrasTentar: () => { st.extras = null; st.extrasErro = null; desenhar(); },
+    extrasMes: (d) => { st.extrasMes = st.extrasMes === d.v ? '' : d.v; desenhar(); },
     extraRecebido: async (d) => { try { st.extras = await Dados.marcarExtra(d.v, 'recebido'); avisar('Extra marcado como recebido.'); } catch (e) { avisar(e.message || String(e)); } desenhar(); },
     mes: async (d) => {
       const x = mesDaSerie(st.m.mesRef);
