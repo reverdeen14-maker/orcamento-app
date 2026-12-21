@@ -861,46 +861,144 @@ const Dados = (() => {
     ['diaria-2027-01','Diária','Diárias janeiro (2 fds, 7 diárias)','2027-01',1005.62,'planejado','','','2027-02','Livre de imposto. Previsão: mês seguinte à publicação'],
   ];
   let extrasCache = null;
-  async function garantirTbExtras(w) {
+  const extrasRefs = {}; // caminho do workbook -> { id, nome } reais da tabela (nome pode não ser tbExtras)
+  // Erro legível por passo: a tela mostra isto; o resto do app não depende dos Extras.
+  const erroExtras = (passo, e) => new Error('Extras — ' + passo + ': ' + String((e && e.message) || e).slice(0, 260));
+  async function apiExtras(passo, metodo, caminho, corpo) {
+    try { return await api(metodo, caminho, corpo, 0, true); }
+    catch (e) { throw erroExtras(passo, e); }
+  }
+  const refTabela = (t) => ({ id: t.id || t.name, nome: t.name || t.id });
+  const caminhoTabela = (w, ref) => w + '/tables/' + encodeURIComponent(ref.id);
+  async function lerRangeTabela(w, ref) {
     try {
-      const r = await api('GET', w + "/tables('tbExtras')/range?$select=values,address", undefined, 0, true);
-      return r;
-    } catch (e) { /* não existe ainda: cria */ }
-    try { await api('POST', w + '/worksheets/add', { name: 'Extras' }, 0, true); } catch (e) { /* aba já existe */ }
-    await api('PATCH', w + folha('Extras') + "/range(address='A1:J2')",
-      { values: [EXTRAS_CAB, EXTRAS_CAB.map(() => '')] }, 0, true);
-    const t = await api('POST', w + '/tables/add', { address: 'Extras!A1:J2', hasHeaders: true }, 0, true);
-    if (t && t.id && t.name !== 'tbExtras') {
-      try { await api('PATCH', w + '/tables/' + encodeURIComponent(t.id), { name: 'tbExtras' }, 0, true); } catch (e) { /* segue com nome gerado */ }
+      return await api('GET', caminhoTabela(w, ref) + '/range?$select=values,address', undefined, 0, true);
+    } catch (e) {
+      // Tabela existe mas o range dela não lê (ex.: criada sobre linha vazia na v32):
+      // lê as células da aba direto, que é onde os dados estão.
+      try {
+        const r = await api('GET', w + folha('Extras') + "/range(address='A1:J200')?$select=values,address", undefined, 0, true);
+        return { values: r.values || [], address: r.address || 'Extras!A1', semRangeTabela: true };
+      } catch (e2) { throw erroExtras('ler a tabela ' + ref.nome, e); }
     }
-    return api('GET', w + "/tables('tbExtras')/range?$select=values,address", undefined, 0, true);
+  }
+  async function garantirTbExtras(w) {
+    // 1) A tabela já existe (com qualquer nome)? Lista antes de criar qualquer coisa.
+    const tabelas = ((await apiExtras('listar tabelas da planilha', 'GET', w + '/tables?$select=id,name')) || {}).value || [];
+    let t = tabelas.find((x) => String(x.name).toLowerCase() === 'tbextras');
+    if (t) { const ref = refTabela(t); extrasRefs[w] = ref; return { ref, range: await lerRangeTabela(w, ref) }; }
+    // 2) A aba Extras já existe?
+    const listarAbas = async () => ((await apiExtras('listar abas da planilha', 'GET', w + '/worksheets?$select=id,name')) || {}).value || [];
+    let abas = await listarAbas();
+    if (!abas.some((a) => a.name === 'Extras')) {
+      await apiExtras('criar a aba Extras', 'POST', w + '/worksheets/add', { name: 'Extras' });
+      abas = await listarAbas();
+      if (!abas.some((a) => a.name === 'Extras')) throw new Error('Extras — criar a aba Extras: a Microsoft não confirmou a aba nova.');
+    }
+    // 3) Já há uma tabela na aba (ex.: criada na v32 com nome gerado e rename falho)?
+    //    Usa o nome/id reais; renomear é opcional e nunca pode quebrar a leitura.
+    const naAba = ((await apiExtras('listar tabelas da aba Extras', 'GET', w + folha('Extras') + '/tables?$select=id,name')) || {}).value || [];
+    if (naAba.length) {
+      t = naAba[0];
+      if (String(t.name).toLowerCase() !== 'tbextras') {
+        try {
+          const ren = await api('PATCH', w + '/tables/' + encodeURIComponent(t.id || t.name), { name: 'tbExtras' }, 0, true);
+          if (ren && ren.name) t = ren;
+        } catch (e) { /* segue com o nome real gerado */ }
+      }
+      const ref = refTabela(t); extrasRefs[w] = ref;
+      return { ref, range: await lerRangeTabela(w, ref) };
+    }
+    // 4) Cabeçalho: escreve só a linha 1 se ainda não estiver lá (nunca apaga dados).
+    const atual = await apiExtras('ler o cabeçalho da aba Extras', 'GET',
+      w + folha('Extras') + "/range(address='A1:J200')?$select=values");
+    const linhas = (atual && atual.values) || [];
+    const cabOk = EXTRAS_CAB.every((h, k) => String((linhas[0] || [])[k] || '') === h);
+    if (!cabOk) {
+      await apiExtras('escrever o cabeçalho da aba Extras', 'PATCH',
+        w + folha('Extras') + "/range(address='A1:J1')", { values: [EXTRAS_CAB] });
+    }
+    // Última linha com conteúdo: a tabela cobre o que já existe; sem dados, só o cabeçalho.
+    let ultima = 1;
+    linhas.forEach((l, i) => { if ((l || []).some((c) => String(c == null ? '' : c).trim() !== '')) ultima = i + 1; });
+    // 5) Cria a tabela pela rota da aba, com range sem prefixo de folha.
+    //    Linha de dados vazia no range derruba a criação (invalidRange): por isso
+    //    o range vai só até a última linha com conteúdo.
+    let criada = null, erroCriacao = null;
+    try {
+      criada = await api('POST', w + folha('Extras') + '/tables/add',
+        { address: 'A1:J' + ultima, hasHeaders: true }, 0, true);
+    } catch (e) { erroCriacao = e; }
+    if (!criada && ultima === 1) {
+      // Algumas planilhas recusam tabela só com cabeçalho: põe uma linha real
+      // temporária, cria sobre A1:J2 e apaga a linha em seguida (se a exclusão
+      // falhar, ela é ignorada na leitura pela Chave começando com '__').
+      await apiExtras('preparar a primeira linha da tabela Extras', 'PATCH',
+        w + folha('Extras') + "/range(address='A2:J2')",
+        { values: [['__extras_init__', '', '', '', 0, 'planejado', '', '', '', '']] });
+      try {
+        criada = await api('POST', w + folha('Extras') + '/tables/add',
+          { address: 'A1:J2', hasHeaders: true }, 0, true);
+      } catch (e) { throw erroExtras('criar a tabela na aba Extras (A1:J2)', e); }
+      try {
+        await api('DELETE', w + '/tables/' + encodeURIComponent(criada.id || criada.name) + '/rows/0', undefined, 0, true);
+      } catch (e) { /* linha temporária fica, filtrada na leitura */ }
+    }
+    if (!criada) throw erroExtras('criar a tabela na aba Extras (A1:J' + ultima + ')', erroCriacao);
+    // 6) Rename opcional; a leitura usa o id/nome reais retornados, nunca um nome assumido.
+    t = criada;
+    if (String(t.name).toLowerCase() !== 'tbextras') {
+      try {
+        const ren = await api('PATCH', w + '/tables/' + encodeURIComponent(t.id || t.name), { name: 'tbExtras' }, 0, true);
+        if (ren && ren.name) t = ren;
+      } catch (e) { /* segue com o nome real gerado */ }
+    }
+    const ref = refTabela(t); extrasRefs[w] = ref;
+    return { ref, range: await lerRangeTabela(w, ref) };
   }
   async function carregarExtras(forcar) {
     if (extrasCache && !forcar) return extrasCache;
     if (modo !== 'onedrive') { extrasCache = []; return extrasCache; }
-    const porChave = {};
+    const porChave = {}, erros = [];
     for (const pl of cfg.planilhas) {
-      const w = await idDe(pl);
-      const r = await garantirTbExtras(w);
-      let vals = r.values || [];
-      if (String(pl.ano) === '2026') {
-        const existentes = new Set(vals.slice(1).map((l) => String(l[0] || '')));
-        const novas = EXTRAS_SEED.filter((l) => !existentes.has(l[0]));
-        if (novas.length) {
-          await api('POST', w + "/tables('tbExtras')/rows/add", { values: novas }, 0, true);
-          vals = vals.concat(novas);
+      try {
+        const w = await idDe(pl);
+        const { ref, range } = await garantirTbExtras(w);
+        let vals = range.values || [];
+        if (String(pl.ano) === '2026') {
+          const existentes = new Set(vals.slice(1).map((l) => String(l[0] || '')));
+          const novas = EXTRAS_SEED.filter((l) => !existentes.has(l[0]));
+          if (novas.length) {
+            try {
+              await api('POST', caminhoTabela(w, ref) + '/rows/add', { values: novas }, 0, true);
+            } catch (e) {
+              // rows/add recusou (ex.: range da tabela inválido): grava nas células
+              // logo após a última linha com conteúdo da aba.
+              let ultima = 1;
+              vals.forEach((l, i) => { if ((l || []).some((c) => String(c == null ? '' : c).trim() !== '')) ultima = i + 1; });
+              await apiExtras('gravar os extras iniciais na aba Extras', 'PATCH',
+                w + folha('Extras') + "/range(address='A" + (ultima + 1) + ':J' + (ultima + novas.length) + "')",
+                { values: novas });
+            }
+            vals = vals.concat(novas);
+          }
         }
+        vals.slice(1).forEach((l, i) => {
+          if (!l[0] || String(l[0]).startsWith('__')) return;
+          const o = { _ano: pl.ano, _i: i };
+          EXTRAS_CAB.forEach((h, k) => { o[h] = l[k]; });
+          const ant = porChave[o.Chave];
+          const peso = (x) => x.Status === 'recebido' ? 2 : x.Status === 'publicado' ? 1 : 0;
+          if (!ant || peso(o) >= peso(ant)) porChave[o.Chave] = o;
+        });
+      } catch (e) {
+        erros.push('planilha ' + pl.ano + ' — ' + String((e && e.message) || e).slice(0, 260));
       }
-      vals.slice(1).forEach((l, i) => {
-        if (!l[0]) return;
-        const o = { _ano: pl.ano, _i: i };
-        EXTRAS_CAB.forEach((h, k) => { o[h] = l[k]; });
-        const ant = porChave[o.Chave];
-        const peso = (x) => x.Status === 'recebido' ? 2 : x.Status === 'publicado' ? 1 : 0;
-        if (!ant || peso(o) >= peso(ant)) porChave[o.Chave] = o;
-      });
     }
-    extrasCache = Object.values(porChave);
+    const lista = Object.values(porChave);
+    if (!lista.length && erros.length) throw new Error(erros.join(' · '));
+    if (erros.length) lista._erro = erros.join(' · '); // parcial: mostra o que leu e o erro junto
+    extrasCache = lista;
     return extrasCache;
   }
   async function marcarExtra(chave, status) {
@@ -909,13 +1007,15 @@ const Dados = (() => {
     if (!o) throw new Error('Extra não encontrado: ' + chave);
     const pl = cfg.planilhas.find((p) => String(p.ano) === String(o._ano));
     const w = await idDe(pl);
-    const r = await api('GET', w + "/tables('tbExtras')/range?$select=values,address", undefined, 0, true);
+    const { range: r } = await garantirTbExtras(w);
     const idx = (r.values || []).findIndex((l, i) => i > 0 && String(l[0]) === chave) - 1;
     if (idx < 0) throw new Error('Linha do extra sumiu da planilha. Atualize e tente de novo.');
     const m = /!\$?([A-Z]+)\$?(\d+)/.exec(r.address || '');
     const col0 = m ? colNum(m[1]) : 1, lin0 = m ? Number(m[2]) : 1;
     const cel = colLetra(col0 + EXTRAS_CAB.indexOf('Status')) + (lin0 + 1 + idx);
-    await api('PATCH', w + folha('Extras') + "/range(address='" + cel + "')", { values: [[status]] }, 0, true);
+    const nomeFolha = ((/^'?([^'!]+)'?!/.exec(r.address || '') || [])[1] || 'Extras').replace(/''/g, "'");
+    await apiExtras('marcar o extra como ' + status, 'PATCH',
+      w + folha(nomeFolha) + "/range(address='" + cel + "')", { values: [[status]] });
     extrasCache = null;
     return carregarExtras(true);
   }

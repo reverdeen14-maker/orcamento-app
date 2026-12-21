@@ -590,7 +590,7 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
-      + '<div class="lin"><span>Versão do app</span><b>v32</b></div>'
+      + '<div class="lin"><span>Versão do app</span><b>v33</b></div>'
       + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
           return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()
       + '<div class="botoes">' + (Dados.modo === 'onedrive' ? '<button class="btn" data-a="atualizar">Atualizar agora</button><button class="btn sec" data-a="sair">Sair da conta</button>'
@@ -722,7 +722,7 @@
       return cabecalho('Extras', 'Comissões, operação, balcão e diárias') + '<section class="bloco"><p class="dica">Carregando extras…</p></section>';
     }
     if (st.extrasErro) return cabecalho('Extras', 'Comissões, operação, balcão e diárias')
-      + '<section class="bloco"><p class="dica">Não consegui ler os extras: ' + esc(st.extrasErro) + '</p></section>';
+      +  '<section class="bloco"><p class="dica">Não consegui ler os extras: ' + esc(st.extrasErro) + '</p><button class="btn" data-a="extrasTentar">Tentar de novo</button></section>';
     const lista = (st.extras || []).filter((o) => o.Status !== 'recebido')
       .map((o) => ({ ...o, _prev: previsaoExtra(o) }))
       .sort((a,b) => String(a._prev).localeCompare(String(b._prev)));
@@ -743,7 +743,7 @@
         + '<span class="col" style="text-align:right"><b>' + rs(Number(o.Valor)||0) + '</b>'
         + '<button class="texto" data-a="extraRecebido" data-v="' + esc(o.Chave) + '">recebido</button></span></div>';
     }).join('');
-    return cabecalho('Extras', 'A receber: ' + rs(total))
+    return cabecalho('Extras', 'A receber: ' + rs(total)) + (st.extras && st.extras._erro ? '<section class="bloco"><p class="dica">Parte dos extras não leu: ' + esc(st.extras._erro) + '</p></section>' : '')
       + '<section class="bloco lista"><div class="lin"><h2>Próximos recebimentos</h2></div>' + (meses || '<p class="dica">Nada pendente.</p>') + '</section>'
       + '<section class="bloco lista"><div class="lin"><h2>Detalhe por extra</h2></div>' + itens
       + '<p class="dica">Amarelo = planejado, verde = publicado no DOE. Comissão publicada antes do dia 10 cai no salário do dia 1º seguinte; operação/balcão do mês entram na folha de 2 meses depois e são pagos no dia 1º do 3º mês; diária cai no mês seguinte à publicação.</p></section>';
@@ -940,6 +940,7 @@
     aba: (d) => { st.aba = d.v; if (d.s) st.sub = d.s; else if (d.v === 'contas' && !d.s) st.sub = st.sub || 'pagar'; desenhar(); },
     sub: (d) => { st.sub = d.v; desenhar(); },
     atualizar: () => recarregar(),
+    extrasTentar: () => { st.extras = null; st.extrasErro = null; desenhar(); },
     extraRecebido: async (d) => { try { st.extras = await Dados.marcarExtra(d.v, 'recebido'); avisar('Extra marcado como recebido.'); } catch (e) { avisar(e.message || String(e)); } desenhar(); },
     mes: async (d) => {
       const x = mesDaSerie(st.m.mesRef);
@@ -1352,5 +1353,5 @@
     await fimAbertura(t0);
   })();
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=32').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=33').catch(() => {});
 })();
