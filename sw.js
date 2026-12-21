@@ -1,6 +1,6 @@
 // Guarda as telas do app no iPhone para abrir rápido e sem internet.
 // Os dados da planilha nunca ficam aqui: vêm sempre do OneDrive.
-const VERSAO = 'orcamento-v40';
+const VERSAO = 'orcamento-v41';
 const ARQUIVOS = ['./', 'index.html', 'styles.css', 'config.js', 'data.js?v=39', 'app.js?v=39', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'icone-moeda.svg'];
 

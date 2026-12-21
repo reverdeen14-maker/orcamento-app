@@ -590,7 +590,7 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
-      + '<div class="lin"><span>Versão do app</span><b>v40</b></div>'
+      + '<div class="lin"><span>Versão do app</span><b>v41</b></div>'
       + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
           return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()
       + '<div class="botoes">' + (Dados.modo === 'onedrive' ? '<button class="btn" data-a="atualizar">Atualizar agora</button><button class="btn sec" data-a="sair">Sair da conta</button>'
@@ -704,6 +704,17 @@
 
 
   // ---------- Extras (piloto) ----------
+  function dataExtra(v) {
+    // A planilha pode devolver a data como número de série do Excel
+    // (ex.: 46363) em vez de texto AAAA-MM-DD; formata pra dd/mm/aaaa.
+    const s = String(v == null ? '' : v).trim();
+    const n = Number(s);
+    if (s && Number.isFinite(n) && n > 40000) {
+      const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000);
+      return String(d.getUTCDate()).padStart(2,'0') + '/' + String(d.getUTCMonth()+1).padStart(2,'0') + '/' + d.getUTCFullYear();
+    }
+    return s.split('-').reverse().join('/');
+  }
   function previsaoExtra(o) {
     // Diária é do próprio mês de recebimento (correção do Lucas 21/12/2026):
     // vale o Período, ignorando Previsão/publicação — publicação de diária
@@ -749,7 +760,7 @@
       const livre = o.Tipo === 'Diária';
       return '<div class="item"><span style="width:12px;height:12px;border-radius:50%;background:' + cor + ';flex:none"></span>'
         + '<span class="cresce col"><span>' + esc(o['Descrição']) + '</span>'
-        + '<span class="cinza pp">' + esc(o.Tipo) + ' · ' + (pub ? 'PUBLICADO ' + esc(String(o['Publicado em']||'').split('-').reverse().join('/')) + (o.Portaria ? ' · Portaria ' + esc(o.Portaria) : '') : (livre ? 'CONFIRMADO · lista da operação' : 'PLANEJADO · aguardando DOE'))
+        + '<span class="cinza pp">' + esc(o.Tipo) + ' · ' + (pub ? 'PUBLICADO ' + esc(dataExtra(o['Publicado em'])) + (o.Portaria ? ' · Portaria ' + esc(o.Portaria) : '') : (livre ? 'CONFIRMADO · lista da operação' : 'PLANEJADO · aguardando DOE'))
         + ' · previsão ' + nomePrev(o._prev) + ' · ' + (livre ? 'livre de imposto' : 'bruto, incide IR') + '</span></span>'
         + '<span class="col" style="text-align:right"><b>' + rs(Number(o.Valor)||0) + '</b>'
         + '<button class="texto" data-a="extraRecebido" data-v="' + esc(o.Chave) + '">recebido</button></span></div>';
