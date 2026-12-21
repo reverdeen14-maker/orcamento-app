@@ -956,6 +956,33 @@ const Dados = (() => {
     const ref = refTabela(t); extrasRefs[w] = ref;
     return { ref, range: await lerRangeTabela(w, ref) };
   }
+  // Linha de extra de verdade x resíduo da planilha (linhas de configuração lidas
+  // junto, ex.: descrição "Sim"/"Não", valor 0, sem previsão — visto na v33).
+  // Só ignora na leitura; nenhum dado da planilha é apagado ou alterado.
+  const EXTRAS_TIPOS = { 'comissao': 'Comissão', 'diaria': 'Diária', 'operacao': 'Operação', 'balcao': 'Balcão' };
+  const semAcento = (s) => String(s == null ? '' : s).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  function extraDaLinha(l, ano, i) {
+    const chave = String((l && l[0]) == null ? '' : l[0]).trim();
+    if (!chave || chave.startsWith('__')) return null;
+    if (!/^[a-z0-9]+(?:[-_][a-z0-9]+)*$/i.test(chave)) return null; // Chave válida = slug
+    const tipo = EXTRAS_TIPOS[semAcento(l[1])];
+    if (!tipo) return null;
+    const desc = String(l[2] == null ? '' : l[2]).trim();
+    if (!desc || /^(sim|nao)$/.test(semAcento(desc))) return null;
+    const status = semAcento(l[5]);
+    if (!['planejado', 'publicado', 'recebido'].includes(status)) return null;
+    const valor = Number(l[4]);
+    if (!Number.isFinite(valor)) return null;
+    const periodo = String(l[3] == null ? '' : l[3]).trim();
+    const previsao = String(l[8] == null ? '' : l[8]).trim();
+    const mesOk = (s) => /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+    if (!mesOk(periodo) && !mesOk(previsao)) return null; // sem período nem previsão = configuração
+    if (valor === 0 && !mesOk(previsao)) return null; // zero sem previsão não é extra a receber
+    const o = { _ano: ano, _i: i };
+    EXTRAS_CAB.forEach((h, k) => { o[h] = l[k]; });
+    o.Chave = chave; o.Tipo = tipo; o['Descrição'] = desc; o.Status = status; o.Valor = valor;
+    return o;
+  }
   async function carregarExtras(forcar) {
     if (extrasCache && !forcar) return extrasCache;
     if (modo !== 'onedrive') { extrasCache = []; return extrasCache; }
@@ -984,9 +1011,8 @@ const Dados = (() => {
           }
         }
         vals.slice(1).forEach((l, i) => {
-          if (!l[0] || String(l[0]).startsWith('__')) return;
-          const o = { _ano: pl.ano, _i: i };
-          EXTRAS_CAB.forEach((h, k) => { o[h] = l[k]; });
+          const o = extraDaLinha(l, pl.ano, i);
+          if (!o) return;
           const ant = porChave[o.Chave];
           const peso = (x) => x.Status === 'recebido' ? 2 : x.Status === 'publicado' ? 1 : 0;
           if (!ant || peso(o) >= peso(ant)) porChave[o.Chave] = o;
