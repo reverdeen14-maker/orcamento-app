@@ -550,6 +550,44 @@ const Dados = (() => {
     avisoMigracao = 'Mesada do Miguel ajustada: sextas já pagas não mudam mais.';
   }
 
+
+  // ---------- conta da família: 99Pay -> Mercado Pago (22/12/2026) ----------
+  // Lucas moveu o dinheiro da família para o Mercado Pago e zerou o 99Pay.
+  // Quem "segue o Fluxo" é a coluna Ligação da tbContasBanco na planilha:
+  // troca 'Fluxo principal' do 99Pay para o Mercado Pago, sem tocar em
+  // saldo nenhum (o saldo informado de cada conta continua valendo, e o
+  // Fluxo lançado depois entra sozinho na conta ligada). Idempotente:
+  // confere os valores atuais antes de gravar e só marca como feito
+  // depois de reler a tabela com a troca aplicada. Roda por planilha/ano.
+  async function migrarContaFamilia() {
+    const chave = 'migContaFamiliaMP-' + planilha().ano;
+    if (localStorage.getItem(chave)) return;
+    const t = await lerTabela('tbContasBanco');
+    const cab = t.values[0] || [];
+    const iConta = cab.indexOf('Conta'), iTipo = cab.indexOf('Tipo'), iLig = cab.indexOf('Ligação');
+    if (iConta < 0 || iLig < 0) return;
+    const linhas = t.values.slice(1);
+    const i99 = linhas.findIndex((l) => String(l[iConta]).trim() === '99Pay');
+    const iMP = linhas.findIndex((l) => String(l[iConta]).trim() === 'Mercado Pago' && (iTipo < 0 || String(l[iTipo]).trim() === 'Conta'));
+    if (iMP < 0) return;
+    if (String(linhas[iMP][iLig]).trim() === 'Fluxo principal') { localStorage.setItem(chave, 'ok'); return; }
+    if (i99 < 0 || String(linhas[i99][iLig]).trim() !== 'Fluxo principal') return;
+    const m = /^(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)/.exec(t.address || '');
+    if (!m) return;
+    const folhaNome = (m[1] || m[2]).replace(/''/g, "'");
+    const col0 = colNum(m[3]), lin0 = Number(m[4]);
+    const celula = (i) => colLetra(col0 + iLig) + (lin0 + 1 + i);
+    await api('PATCH', wb() + folha(folhaNome) + "/range(address='" + celula(i99) + "')", { values: [['']] });
+    await api('PATCH', wb() + folha(folhaNome) + "/range(address='" + celula(iMP) + "')", { values: [['Fluxo principal']] });
+    const conf = await lerTabela('tbContasBanco');
+    const okMP = String((conf.values[iMP + 1] || [])[iLig]).trim() === 'Fluxo principal';
+    const ok99 = String((conf.values[i99 + 1] || [])[iLig] || '').trim() === '';
+    if (okMP && ok99) {
+      localStorage.setItem(chave, 'trocada');
+      avisoMigracao = 'Conta da família agora é o Mercado Pago; o 99Pay ficou como conta comum.';
+    }
+  }
+
   // ---------- ligação entre os anos (ex.: 2026 → 2027) ----------
   // 1) O saldo inicial do ano novo (Config!C6) = "Fluxo de Caixa Líquido" de dezembro do ano anterior (Orçamento!P27).
   // 2) Compra no cartão lançada no ano anterior com parcela no ano novo é copiada para o Cartão do ano novo
@@ -719,6 +757,7 @@ const Dados = (() => {
     try {
       try { await migrarRecebido(); } catch (e) { /* não impede a leitura */ }
       try { await migrarMesada(); } catch (e) { /* não impede a leitura */ }
+      try { await migrarContaFamilia(); } catch (e) { /* não impede a leitura */ }
       rs = await emLotes(RANGES, lerRange);
       ts = await emLotes(TABELAS, lerTabela);
     } finally {

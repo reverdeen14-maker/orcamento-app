@@ -277,7 +277,7 @@
         : '<p class="dica">Nenhum movimento ainda.</p>') + '</div>';
   }
 
-  // Extrato da conta principal (99Pay = aba Fluxo): o que entrou e saiu, do mais novo para o mais antigo
+  // Extrato da conta principal (a ligada ao Fluxo, hoje o Mercado Pago): o que entrou e saiu, do mais novo para o mais antigo
   const DIAS_SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
   const FILTROS_EXT = {
     Tudo: () => true,
@@ -313,7 +313,7 @@
         + '<span class="col dir"><b class="' + (mov > 0 ? 'verde' : '') + '">' + (mov > 0 ? '+ ' : mov < 0 ? '− ' : '') + brl(Math.abs(mov)) + '</b>'
         + (typeof x.Saldo === 'number' ? '<span class="cinza pp">saldo ' + brl(x.Saldo) + '</span>' : '') + '</span></div>';
     }).join('');
-    return '<div class="ext-topo"><div><span class="cinza p">Conta 99Pay · saldo agora</span><b class="grande2">' + rs(m.painel.saldo) + '</b></div>'
+    return '<div class="ext-topo"><div><span class="cinza p">Conta ' + esc(((m.contasBanco || []).find((c) => c['Ligação'] === 'Fluxo principal') || {}).Conta || 'Mercado Pago') + ' · saldo agora</span><b class="grande2">' + rs(m.painel.saldo) + '</b></div>'
       + '<button class="redondo" data-a="fechar" aria-label="Fechar extrato">×</button></div>'
       + '<div class="duas-cards ext-res"><div class="card"><span class="cinza pp">Entrou em ' + MESES[mesDaSerie(m.mesRef).mes] + '</span><b class="verde">+ ' + brl(ent) + '</b></div>'
       + '<div class="card"><span class="cinza pp">Saiu em ' + MESES[mesDaSerie(m.mesRef).mes] + '</span><b>− ' + brl(sai) + '</b></div></div>'
@@ -591,7 +591,7 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
-      + '<div class="lin"><span>Versão do app</span><b>v47</b></div>'
+      + '<div class="lin"><span>Versão do app</span><b>v48</b></div>'
       + (Dados.ultimoErroRenovacao && Dados.ultimoErroRenovacao() ? '<div class="lin"><span>Último erro de renovação</span><b style="font-size:11px;word-break:break-word">' + esc(Dados.ultimoErroRenovacao()) + '</b></div>' : '')
       + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
           return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()
