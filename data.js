@@ -558,22 +558,26 @@ const Dados = (() => {
   // confere os valores atuais antes de gravar e só marca como feito
   // depois de reler a tabela com a troca aplicada. Roda por planilha/ano.
   //
-  // Correção da base (v49): o "Saldo atual" da conta ligada é o último
-  // "Saldo informado" (tbMovContas) + o Fluxo acumulado. Na troca, a
-  // entrada manual de R$ 7.705,53 no Mercado Pago (o saldo cheio) somou
-  // com o Fluxo acumulado (R$ 2.996,64) e o cartão passou a mostrar
-  // R$ 10.702,17, enquanto o saldo em conta do Painel seguiu R$ 7.705,53.
-  // A correção grava um novo "Saldo informado" de base = base atual −
-  // (saldo do cartão − saldo do Painel), sem tocar em lançamento do
-  // Fluxo nem em receita/despesa: o cartão volta a bater com o Painel e
-  // o Fluxo continua entrando sozinho. Só age onde houver diferença
-  // (em 2027 o Mercado Pago já bate com o Painel e nada é gravado) e
-  // uma única vez por ano/aparelho, marcada só depois de reler e
-  // conferir; o marcador na descrição impede duplicar o ajuste se o
-  // recálculo demorar. O 99Pay, que ficou sem "Data do saldo" (o saldo
-  // dele vinha só do Fluxo), recebe "Saldo informado" R$ 0 para mostrar
-  // R$ 0,00 como conta comum em vez de "Informar saldo".
-  const MARCA_AJUSTE_BASE = 'Ajuste de base — troca da conta da família';
+  // Correção da base (v50): a fórmula do "Saldo atual" da conta ligada
+  // na planilha não é "último Saldo informado + Fluxo acumulado" (a
+  // hipótese da v49). Pontos observados em 22/12/2026, Painel em
+  // R$ 7.705,53: base manual de R$ 7.705,53 -> cartão R$ 10.702,17;
+  // a v49 gravou base de R$ 4.708,89 (base − diferença) e o cartão
+  // virou R$ −2.996,64, ou seja, com a data de hoje o componente do
+  // Fluxo na fórmula vale −R$ 7.705,53 (cartão = base − 7.705,53).
+  // Como a base entra somando, a base que faz o cartão bater com o
+  // Painel é base atual + (Painel − cartão atual): nos números de
+  // 22/12, 4.708,89 + (7.705,53 − (−2.996,64)) = R$ 15.411,06.
+  // A correção grava esse novo "Saldo informado", sem tocar em
+  // lançamento do Fluxo nem em receita/despesa. Só age onde houver
+  // diferença (em 2027 o Mercado Pago já bate com o Painel e nada é
+  // gravado), uma única vez por ano/aparelho, marcada só depois de
+  // reler e conferir; o marcador na descrição impede duplicar o
+  // ajuste se o recálculo demorar. O 99Pay, que ficou sem "Data do
+  // saldo" (o saldo dele vinha só do Fluxo), recebe "Saldo informado"
+  // R$ 0 para mostrar R$ 0,00 como conta comum em vez de "Informar
+  // saldo".
+  const MARCA_AJUSTE_BASE = 'Ajuste de base v2 — troca da conta da família';
   async function inserirMovConta(obj) {
     const t = await lerTabela('tbMovContas');
     const cab = t.values[0] || [];
@@ -657,7 +661,9 @@ const Dados = (() => {
       const jaAjustado = ultimo && String(ultimo[mDesc] || '').trim() === MARCA_AJUSTE_BASE;
       if (!jaAjustado) {
         const baseAtual = ultimo ? Number(ultimo[mValor]) || 0 : 0;
-        const novaBase = Math.round((baseAtual - diferenca) * 100) / 100;
+        // cartão = base + componente do Fluxo (na data de hoje); para o
+        // cartão virar o alvo, a base sobe o que falta: alvo − cartão.
+        const novaBase = Math.round((baseAtual + (alvo - saldoMP)) * 100) / 100;
         await inserirMovConta({ Data: serie, Conta: 'Mercado Pago', Tipo: 'Saldo informado',
           'Descrição': MARCA_AJUSTE_BASE, Valor: novaBase });
       }
