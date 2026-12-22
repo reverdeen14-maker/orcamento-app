@@ -86,7 +86,7 @@
     const m = String(msg || '');
     if (/FileOpenUserUnauthorized|InvalidAuthenticationToken|interaction_required|login_required|Erro 401/i.test(m))
       return 'A Microsoft pediu para você entrar de novo na conta.';
-    if (/renovacao_falhou/i.test(m)) return 'Não consegui renovar sua sessão agora (rede ou Microsoft fora do ar). Não precisa entrar de novo: toque em Tentar de novo.';
+    if (/renovacao_falhou/i.test(m)) return /AADSTS90023/.test(m) ? 'A Microsoft não deixa renovar a sessão direto do navegador (AADSTS90023) e a rota do servidor ainda não está no ar. Entrar de novo funciona, mas cai de novo quando o acesso vencer.' : 'Não consegui renovar sua sessão agora (rede ou Microsoft fora do ar). Não precisa entrar de novo: toque em Tentar de novo.';
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Sem internet agora.';
     if (/Erro 5\d\d|Erro 429|timeout/i.test(m)) return 'A Microsoft está demorando ou fora do ar. Tente de novo daqui a pouco.';
     return m.slice(0, 160);
@@ -591,7 +591,7 @@
     const planilhaCorpo = '<div class="lin"><span>Conta</span><b>' + esc(st.conta || (Dados.modo === 'demo' ? 'Modo demonstração' : 'Não conectada')) + '</b></div>'
       + '<div class="lin"><span>Ano</span><div class="chips">' + cfg.planilhas.map((p) => '<button class="chip ' + (p.ano === pl.ano ? 'on' : '') + '" data-a="ano" data-v="' + p.ano + '">' + p.ano + '</button>').join('') + '</div></div>'
       + '<p class="dica">Arquivo: ' + esc(pl.caminho) + '</p>'
-      + '<div class="lin"><span>Versão do app</span><b>v46</b></div>'
+      + '<div class="lin"><span>Versão do app</span><b>v47</b></div>'
       + (Dados.ultimoErroRenovacao && Dados.ultimoErroRenovacao() ? '<div class="lin"><span>Último erro de renovação</span><b style="font-size:11px;word-break:break-word">' + esc(Dados.ultimoErroRenovacao()) + '</b></div>' : '')
       + (() => { try { const dg = JSON.parse(localStorage.getItem('ligacaoDiag') || 'null');
           return dg ? '<p class="dica">Ligação entre os anos: ' + (dg.ok ? 'ok' : 'ERRO ' + esc(dg.erro || '')) + ' em ' + esc(String(dg.em).slice(0, 16).replace('T', ' ')) + (dg.diag ? ' · candidatas ' + dg.diag.candidatas + ' · faltavam ' + dg.diag.faltam : '') + (dg.erroSaldo ? ' · saldo: ' + esc(dg.erroSaldo) : '') + '</p>' : ''; } catch (e) { return ''; } })()

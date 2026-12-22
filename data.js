@@ -67,10 +67,18 @@ const Dados = (() => {
     try { localStorage.removeItem('msRefreshErro'); } catch (e) { /* ignora */ }
     return tk;
   }
-  async function pedirToken(corpo) {
-    const r = await fetch(AUTH + '/token', { method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(corpo).toString() });
+  async function pedirToken(corpo, viaServidor) {
+    // viaServidor: repassa pelo Worker de lembretes (rota /token). Refresh
+    // token obtido por device code é de cliente público NÃO-SPA: a Microsoft
+    // recusa o resgate cross-origin direto do navegador (AADSTS90023), mesmo
+    // com plataforma SPA no registro — e refresh de SPA expira em 24h. Quem
+    // resgata sem Origin, do servidor, recebe normalmente.
+    const r = viaServidor && cfg.lembretes
+      ? await fetch(cfg.lembretes.replace(/\/$/, '') + '/token', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) })
+      : await fetch(AUTH + '/token', { method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(corpo).toString() });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.access_token) {
       const e = new Error(j.error_description || j.error || ('token ' + r.status));
@@ -78,6 +86,21 @@ const Dados = (() => {
       throw e;
     }
     return j;
+  }
+  // Device code e refresh: tenta direto; se a Microsoft recusar o resgate
+  // cross-origin (AADSTS90023), repete pelo servidor de lembretes.
+  async function pedirTokenComReserva(corpo) {
+    try { return await pedirToken(corpo); }
+    catch (e) {
+      if (!/AADSTS90023|Cross-origin token redemption/i.test(String(e.message || e))) throw e;
+      try { return await pedirToken(corpo, true); }
+      catch (e2) {
+        const erro = new Error('AADSTS90023: a Microsoft não deixa renovar direto do navegador e a rota /token do servidor de lembretes ainda não respondeu (' +
+          String(e2.message || e2).slice(0, 120) + ')');
+        erro.codigoMs = 'AADSTS90023'; erro.semRotaServidor = true;
+        throw erro;
+      }
+    }
   }
   // Retorno do login próprio: troca o código por tokens. true se era o nosso retorno.
   async function tratarRetornoProprio() {
@@ -273,7 +296,7 @@ const Dados = (() => {
         if (dc.cancelado) { clearInterval(relogio); return; }
         if (Date.now() >= fim) break;
         try {
-          const tk = guardarTokens(await pedirToken({ client_id: cfg.clientId,
+          const tk = guardarTokens(await pedirTokenComReserva({ client_id: cfg.clientId,
             grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: dc.device_code, scope: ESCOPOS_LOGIN }), null);
           conta = { name: tk.nome, username: tk.usuario };
           localStorage.removeItem('msLoginErro');
@@ -358,12 +381,12 @@ const Dados = (() => {
     for (let tentativa = 0; tentativa < 3; tentativa++) {
       if (tentativa) await dormirMs(tentativa === 1 ? 1200 : 3500);
       try {
-        return guardarTokens(await pedirToken({ client_id: cfg.clientId, grant_type: 'refresh_token',
+        return guardarTokens(await pedirTokenComReserva({ client_id: cfg.clientId, grant_type: 'refresh_token',
           refresh_token: tk.refresh, scope: ESCOPOS_LOGIN }), tk).access;
       } catch (e) {
         ultimoErro = e;
         const codigo = e.codigoMs || '';
-        if (/invalid_grant|interaction_required|consent_required|invalid_client|unauthorized_client/.test(codigo)) break;
+        if (e.semRotaServidor || /invalid_grant|interaction_required|consent_required|invalid_client|unauthorized_client/.test(codigo)) break;
         // rede/CORS/5xx/429: passageiro, tenta de novo com o mesmo refresh
       }
     }
