@@ -39,8 +39,10 @@ const Dados = (() => {
     return pkcePronto;
   }
 
+  let tokensMemoria = null; // cópia em memória: se o localStorage falhar (cheio), a sessão vive nesta abertura
   const tokensGuardados = () => {
-    try { return JSON.parse(localStorage.getItem('msTokens') || 'null'); } catch (e) { return null; }
+    try { return JSON.parse(localStorage.getItem('msTokens') || 'null') || tokensMemoria; }
+    catch (e) { return tokensMemoria; }
   };
   function guardarTokens(r, anterior) {
     let nome = anterior && anterior.nome, usuario = anterior && anterior.usuario;
@@ -52,7 +54,17 @@ const Dados = (() => {
     }
     const tk = { access: r.access_token, refresh: r.refresh_token || (anterior && anterior.refresh),
       exp: Date.now() + (Number(r.expires_in || 3600) - 60) * 1000, nome, usuario };
-    localStorage.setItem('msTokens', JSON.stringify(tk));
+    tokensMemoria = tk;
+    const gravar = () => { localStorage.setItem('msTokens', JSON.stringify(tk));
+      return (JSON.parse(localStorage.getItem('msTokens') || 'null') || {}).refresh === tk.refresh; };
+    try { if (!gravar()) throw new Error('não gravou'); }
+    catch (e) {
+      // localStorage cheio (a cópia da última leitura ocupa muito): libera o
+      // cache de leitura e tenta de novo — token vale mais que cache.
+      try { Object.keys(localStorage).filter((k) => k.startsWith('ultimoRaw')).forEach((k) => localStorage.removeItem(k)); gravar(); }
+      catch (e2) { /* fica só em memória nesta abertura */ }
+    }
+    try { localStorage.removeItem('msRefreshErro'); } catch (e) { /* ignora */ }
     return tk;
   }
   async function pedirToken(corpo) {
@@ -60,7 +72,11 @@ const Dados = (() => {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams(corpo).toString() });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.access_token) throw new Error(j.error_description || j.error || ('token ' + r.status));
+    if (!r.ok || !j.access_token) {
+      const e = new Error(j.error_description || j.error || ('token ' + r.status));
+      e.codigoMs = j.error || ''; e.statusMs = r.status;
+      throw e;
+    }
     return j;
   }
   // Retorno do login próprio: troca o código por tokens. true se era o nosso retorno.
@@ -97,6 +113,8 @@ const Dados = (() => {
     // quem lê a resposta da Microsoft é a janela principal.
     if (window.self !== window.top) { modo = 'login'; return { modo, conta: null }; }
     prepararPkce().catch(() => {});
+    // Pede ao iOS para não descartar o armazenamento do app (refresh token mora nele).
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* ignora */ }
     let entrou = false;
     try { entrou = await tratarRetornoProprio(); localStorage.removeItem('msLoginErro'); }
     catch (e) { localStorage.setItem('msLoginErro', String(e.message || e).slice(0, 120)); }
@@ -256,7 +274,7 @@ const Dados = (() => {
         if (Date.now() >= fim) break;
         try {
           const tk = guardarTokens(await pedirToken({ client_id: cfg.clientId,
-            grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: dc.device_code }), null);
+            grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: dc.device_code, scope: ESCOPOS_LOGIN }), null);
           conta = { name: tk.nome, username: tk.usuario };
           localStorage.removeItem('msLoginErro');
           localStorage.removeItem('msCodigoPendente');
@@ -316,6 +334,7 @@ const Dados = (() => {
     } catch (e) { alert('Não consegui abrir o login da Microsoft: ' + (e.message || e) + '. Feche o app e abra de novo.'); }
   }
   const sair = () => {
+    tokensMemoria = null;
     localStorage.removeItem('msTokens');
     if (cliente && conta && conta.homeAccountId) return cliente.logoutRedirect({ account: conta });
     conta = null; modo = 'login'; location.reload();
@@ -324,14 +343,42 @@ const Dados = (() => {
   // Token válido: primeiro os tokens próprios (renova com refresh token, sem
   // iframe); sem eles, tenta a sessão antiga do MSAL. Se nada der, avisa
   // "entre de novo na conta" — nunca redireciona sozinho (era o que travava).
-  async function token() {
-    const tk = tokensGuardados();
-    if (tk && tk.access && tk.exp > Date.now()) return tk.access;
-    if (tk && tk.refresh) {
+  // Renovação em voo único: ao abrir o app com o access token vencido, várias
+  // leituras chamam token() ao mesmo tempo. Sem isto, cada uma renovava com o
+  // MESMO refresh token; a Microsoft rotaciona/invalida o antigo e uma resposta
+  // gravava por cima da outra — no dia seguinte o refresh guardado já tinha
+  // sido consumido e o app pedia login de novo. Agora todos esperam a mesma
+  // renovação. Falha passageira (rede, 5xx) tenta de novo e NÃO vira pedido de
+  // login; só recusa de verdade (invalid_grant etc.) pede entrar de novo, com
+  // o detalhe da Microsoft preservado para diagnóstico.
+  let renovacaoEmCurso = null;
+  const dormirMs = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  async function renovar(tk) {
+    let ultimoErro = null;
+    for (let tentativa = 0; tentativa < 3; tentativa++) {
+      if (tentativa) await dormirMs(tentativa === 1 ? 1200 : 3500);
       try {
         return guardarTokens(await pedirToken({ client_id: cfg.clientId, grant_type: 'refresh_token',
           refresh_token: tk.refresh, scope: ESCOPOS_LOGIN }), tk).access;
-      } catch (e) { throw new Error('login_required (refresh_failed)'); }
+      } catch (e) {
+        ultimoErro = e;
+        const codigo = e.codigoMs || '';
+        if (/invalid_grant|interaction_required|consent_required|invalid_client|unauthorized_client/.test(codigo)) break;
+        // rede/CORS/5xx/429: passageiro, tenta de novo com o mesmo refresh
+      }
+    }
+    const detalhe = String((ultimoErro && ultimoErro.message) || ultimoErro).slice(0, 200);
+    try { localStorage.setItem('msRefreshErro', new Date().toISOString() + ' ' + detalhe); } catch (e) { /* ignora */ }
+    if (/invalid_grant|interaction_required|consent_required/.test((ultimoErro && ultimoErro.codigoMs) || ''))
+      throw new Error('login_required (refresh recusado: ' + detalhe + ')');
+    throw new Error('renovacao_falhou: não consegui renovar a sessão agora (' + detalhe + '). Toque em Tentar de novo.');
+  }
+  async function token(forcar) {
+    const tk = tokensGuardados();
+    if (!forcar && tk && tk.access && tk.exp > Date.now()) return tk.access;
+    if (tk && tk.refresh) {
+      if (!renovacaoEmCurso) renovacaoEmCurso = renovar(tk).finally(() => { renovacaoEmCurso = null; });
+      return renovacaoEmCurso;
     }
     if (cliente && conta) {
       try {
@@ -343,10 +390,11 @@ const Dados = (() => {
     const erroTroca = localStorage.getItem('msLoginErro');
     throw new Error('login_required (' + (erroTroca ? 'troca_codigo: ' + erroTroca : 'sem_sessao') + ')');
   }
+  const ultimoErroRenovacao = () => { try { return localStorage.getItem('msRefreshErro'); } catch (e) { return null; } };
 
   // semSessao: para mexer numa planilha que não é a aberta (ligação entre os anos)
-  async function api(metodo, caminho, corpo, tentativa = 0, semSessao = false) {
-    const h = { Authorization: 'Bearer ' + await token() };
+  async function api(metodo, caminho, corpo, tentativa = 0, semSessao = false, jaRenovou = false) {
+    const h = { Authorization: 'Bearer ' + await token(jaRenovou) };
     if (corpo !== undefined) h['Content-Type'] = 'application/json';
     if (sessao && !semSessao) h['workbook-session-id'] = sessao;
     const r = await fetch(GRAPH + caminho, { method: metodo, headers: h, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
@@ -354,6 +402,7 @@ const Dados = (() => {
       await new Promise((ok) => setTimeout(ok, 1500 * (tentativa + 1)));
       return api(metodo, caminho, corpo, tentativa + 1, semSessao);
     }
+    if (r.status === 401 && !jaRenovou) return api(metodo, caminho, corpo, tentativa, semSessao, true); // access recusado: renova e repete 1x
     if (!r.ok) {
       const txt = await r.text();
       if (sessao && !semSessao && /session/i.test(txt) && tentativa < 1) { sessao = null; await abrirSessao(); return api(metodo, caminho, corpo, tentativa + 1); }
@@ -1172,5 +1221,5 @@ const Dados = (() => {
   const temDados = () => modo === 'demo' || (raw !== null && !leituraFalhou);
 
   return { iniciar, entrar, sair, carregar, ultimoSalvo, adicionar, alterar, limpar, apagar, mudarMes, trocarAno, usarDemo, tokenAtual, pegarAvisoMigracao, temDados, ligarAnos,
-    paraSerie, deSerie, planilha, carregarExtras, marcarExtra, get modo() { return modo; } };
+    paraSerie, deSerie, planilha, carregarExtras, marcarExtra, ultimoErroRenovacao, get modo() { return modo; } };
 })();
