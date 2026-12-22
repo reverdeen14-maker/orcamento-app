@@ -554,37 +554,129 @@ const Dados = (() => {
   // ---------- conta da família: 99Pay -> Mercado Pago (22/12/2026) ----------
   // Lucas moveu o dinheiro da família para o Mercado Pago e zerou o 99Pay.
   // Quem "segue o Fluxo" é a coluna Ligação da tbContasBanco na planilha:
-  // troca 'Fluxo principal' do 99Pay para o Mercado Pago, sem tocar em
-  // saldo nenhum (o saldo informado de cada conta continua valendo, e o
-  // Fluxo lançado depois entra sozinho na conta ligada). Idempotente:
+  // troca 'Fluxo principal' do 99Pay para o Mercado Pago. Idempotente:
   // confere os valores atuais antes de gravar e só marca como feito
   // depois de reler a tabela com a troca aplicada. Roda por planilha/ano.
+  //
+  // Correção da base (v49): o "Saldo atual" da conta ligada é o último
+  // "Saldo informado" (tbMovContas) + o Fluxo acumulado. Na troca, a
+  // entrada manual de R$ 7.705,53 no Mercado Pago (o saldo cheio) somou
+  // com o Fluxo acumulado (R$ 2.996,64) e o cartão passou a mostrar
+  // R$ 10.702,17, enquanto o saldo em conta do Painel seguiu R$ 7.705,53.
+  // A correção grava um novo "Saldo informado" de base = base atual −
+  // (saldo do cartão − saldo do Painel), sem tocar em lançamento do
+  // Fluxo nem em receita/despesa: o cartão volta a bater com o Painel e
+  // o Fluxo continua entrando sozinho. Só age onde houver diferença
+  // (em 2027 o Mercado Pago já bate com o Painel e nada é gravado) e
+  // uma única vez por ano/aparelho, marcada só depois de reler e
+  // conferir; o marcador na descrição impede duplicar o ajuste se o
+  // recálculo demorar. O 99Pay, que ficou sem "Data do saldo" (o saldo
+  // dele vinha só do Fluxo), recebe "Saldo informado" R$ 0 para mostrar
+  // R$ 0,00 como conta comum em vez de "Informar saldo".
+  const MARCA_AJUSTE_BASE = 'Ajuste de base — troca da conta da família';
+  async function inserirMovConta(obj) {
+    const t = await lerTabela('tbMovContas');
+    const cab = t.values[0] || [];
+    // colunas calculadas (fórmula na 1ª linha de dados) vão como null
+    let calc = cab.map(() => false);
+    const m = /^(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)/.exec(t.address || '');
+    if (m && t.values.length > 1) {
+      const folhaNome = (m[1] || m[2]).replace(/''/g, "'");
+      const col0 = colNum(m[3]), lin = Number(m[4]) + 1;
+      const end = colLetra(col0) + lin + ':' + colLetra(col0 + cab.length - 1) + lin;
+      const r = await api('GET', wb() + folha(folhaNome) + "/range(address='" + end + "')?$select=formulas");
+      calc = (r.formulas[0] || []).map((f) => typeof f === 'string' && f.startsWith('='));
+    }
+    const linha = cab.map((h, i) => (calc[i] ? null : (h in obj ? obj[h] : '')));
+    await api('POST', wb() + "/tables('tbMovContas')/rows/add", { values: [linha] });
+  }
   async function migrarContaFamilia() {
-    const chave = 'migContaFamiliaMP-' + planilha().ano;
-    if (localStorage.getItem(chave)) return;
-    const t = await lerTabela('tbContasBanco');
+    const ano = planilha().ano;
+    const chaveTroca = 'migContaFamiliaMP-' + ano;
+    const chaveBase = 'migContaFamiliaBase-' + ano;
+    if (localStorage.getItem(chaveTroca) && localStorage.getItem(chaveBase)) return;
+    let t = await lerTabela('tbContasBanco');
     const cab = t.values[0] || [];
     const iConta = cab.indexOf('Conta'), iTipo = cab.indexOf('Tipo'), iLig = cab.indexOf('Ligação');
+    const iSaldo = cab.indexOf('Saldo atual'), iDataSaldo = cab.indexOf('Data do saldo');
     if (iConta < 0 || iLig < 0) return;
-    const linhas = t.values.slice(1);
-    const i99 = linhas.findIndex((l) => String(l[iConta]).trim() === '99Pay');
-    const iMP = linhas.findIndex((l) => String(l[iConta]).trim() === 'Mercado Pago' && (iTipo < 0 || String(l[iTipo]).trim() === 'Conta'));
+    const achar = (vals) => {
+      const linhas = vals.slice(1);
+      return {
+        i99: linhas.findIndex((l) => String(l[iConta]).trim() === '99Pay'),
+        iMP: linhas.findIndex((l) => String(l[iConta]).trim() === 'Mercado Pago' && (iTipo < 0 || String(l[iTipo]).trim() === 'Conta'))
+      };
+    };
+    let { i99, iMP } = achar(t.values);
     if (iMP < 0) return;
-    if (String(linhas[iMP][iLig]).trim() === 'Fluxo principal') { localStorage.setItem(chave, 'ok'); return; }
-    if (i99 < 0 || String(linhas[i99][iLig]).trim() !== 'Fluxo principal') return;
-    const m = /^(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)/.exec(t.address || '');
-    if (!m) return;
-    const folhaNome = (m[1] || m[2]).replace(/''/g, "'");
-    const col0 = colNum(m[3]), lin0 = Number(m[4]);
-    const celula = (i) => colLetra(col0 + iLig) + (lin0 + 1 + i);
-    await api('PATCH', wb() + folha(folhaNome) + "/range(address='" + celula(i99) + "')", { values: [['']] });
-    await api('PATCH', wb() + folha(folhaNome) + "/range(address='" + celula(iMP) + "')", { values: [['Fluxo principal']] });
-    const conf = await lerTabela('tbContasBanco');
-    const okMP = String((conf.values[iMP + 1] || [])[iLig]).trim() === 'Fluxo principal';
-    const ok99 = String((conf.values[i99 + 1] || [])[iLig] || '').trim() === '';
-    if (okMP && ok99) {
-      localStorage.setItem(chave, 'trocada');
+    // 1) troca da ligação, se ainda não foi feita
+    if (String(t.values[iMP + 1][iLig]).trim() !== 'Fluxo principal') {
+      if (i99 < 0 || String(t.values[i99 + 1][iLig]).trim() !== 'Fluxo principal') return;
+      const m = /^(?:'((?:[^']|'')+)'|([^!]+))!\$?([A-Z]+)\$?(\d+)/.exec(t.address || '');
+      if (!m) return;
+      const folhaNome = (m[1] || m[2]).replace(/''/g, "'");
+      const col0 = colNum(m[3]), lin0 = Number(m[4]);
+      const celula = (i) => colLetra(col0 + iLig) + (lin0 + 1 + i);
+      await api('PATCH', wb() + folha(folhaNome) + "/range(address='" + celula(i99) + "')", { values: [['']] });
+      await api('PATCH', wb() + folha(folhaNome) + "/range(address='" + celula(iMP) + "')", { values: [['Fluxo principal']] });
+      t = await lerTabela('tbContasBanco');
+      ({ i99, iMP } = achar(t.values));
+      const okMP = iMP >= 0 && String(t.values[iMP + 1][iLig]).trim() === 'Fluxo principal';
+      const ok99 = i99 >= 0 && String(t.values[i99 + 1][iLig] || '').trim() === '';
+      if (!okMP || !ok99) return;
+      localStorage.setItem(chaveTroca, 'trocada');
       avisoMigracao = 'Conta da família agora é o Mercado Pago; o 99Pay ficou como conta comum.';
+    } else if (!localStorage.getItem(chaveTroca)) {
+      localStorage.setItem(chaveTroca, 'ok');
+    }
+    // 2) correção da base, uma vez por ano, só onde estiver errado
+    if (localStorage.getItem(chaveBase) || iSaldo < 0) return;
+    const painel = await lerRange('Painel!B5:N25');
+    const alvo = painel[1] && typeof painel[1][6] === 'number' ? painel[1][6] : null;
+    if (alvo === null) return;
+    const saldoMP = Number(t.values[iMP + 1][iSaldo]) || 0;
+    const diferenca = Math.round((saldoMP - alvo) * 100) / 100;
+    const linha99 = i99 >= 0 ? t.values[i99 + 1] : null;
+    const precisaZerar99 = !!linha99 && String(linha99[iLig] || '').trim() === ''
+      && (iDataSaldo < 0 || !linha99[iDataSaldo]);
+    if (Math.abs(diferenca) <= 0.005 && !precisaZerar99) {
+      localStorage.setItem(chaveBase, 'ok');
+      return;
+    }
+    const agora = new Date();
+    const serie = paraSerie(agora) + (agora.getHours() * 3600 + agora.getMinutes() * 60 + agora.getSeconds()) / 86400;
+    if (Math.abs(diferenca) > 0.005) {
+      const mov = await lerTabela('tbMovContas');
+      const mc = mov.values[0] || [];
+      const mConta = mc.indexOf('Conta'), mTipo = mc.indexOf('Tipo'),
+        mDesc = mc.indexOf('Descrição'), mValor = mc.indexOf('Valor'), mData = mc.indexOf('Data');
+      const informados = mov.values.slice(1)
+        .filter((l) => String(l[mConta]).trim() === 'Mercado Pago' && String(l[mTipo]).trim() === 'Saldo informado')
+        .sort((a, b) => (Number(a[mData]) || 0) - (Number(b[mData]) || 0));
+      const ultimo = informados[informados.length - 1];
+      const jaAjustado = ultimo && String(ultimo[mDesc] || '').trim() === MARCA_AJUSTE_BASE;
+      if (!jaAjustado) {
+        const baseAtual = ultimo ? Number(ultimo[mValor]) || 0 : 0;
+        const novaBase = Math.round((baseAtual - diferenca) * 100) / 100;
+        await inserirMovConta({ Data: serie, Conta: 'Mercado Pago', Tipo: 'Saldo informado',
+          'Descrição': MARCA_AJUSTE_BASE, Valor: novaBase });
+      }
+    }
+    if (precisaZerar99) {
+      await inserirMovConta({ Data: serie, Conta: '99Pay', Tipo: 'Saldo informado',
+        'Descrição': MARCA_AJUSTE_BASE, Valor: 0 });
+    }
+    // confere relendo: cartão do Mercado Pago = saldo do Painel e 99Pay com saldo informado
+    const conf = await lerTabela('tbContasBanco');
+    const pos = achar(conf.values);
+    const saldoConf = pos.iMP >= 0 ? Number(conf.values[pos.iMP + 1][iSaldo]) || 0 : null;
+    const okMP = saldoConf !== null && Math.abs(saldoConf - alvo) <= 0.005;
+    const ok99 = !precisaZerar99 || (pos.i99 >= 0 && iDataSaldo >= 0 && !!conf.values[pos.i99 + 1][iDataSaldo]);
+    if (okMP && ok99) {
+      localStorage.setItem(chaveBase, 'corrigida');
+      avisoMigracao = 'Saldo do Mercado Pago ajustado para bater com o saldo em conta; 99Pay zerado.';
+    } else {
+      avisoMigracao = 'Ajuste do saldo do Mercado Pago gravado, mas a conferência ainda não bateu. Avise o assistente.';
     }
   }
 
